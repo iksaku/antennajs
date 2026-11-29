@@ -48,7 +48,7 @@ export abstract class Middleware {
       return
     }
 
-    if (request.method === 'GET' && request.header(Header.VERSION) !== (await inertia.getVersion())) {
+    if (request.method === 'GET' && (request.header(Header.VERSION) ?? '') !== ((await inertia.getVersion()) ?? '')) {
       response = this.onVersionChange(request, response)
     }
 

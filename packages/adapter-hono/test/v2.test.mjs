@@ -33,6 +33,31 @@ for (const [format, load] of [
 
   for (const entry of ['@antennajs/adapter-hono', '@antennajs/adapter-hono/async']) {
     const { Inertia, createInertiaMiddleware } = await load(entry)
+    test(`${format} ${entry}: only real asset version mismatches force a reload`, async () => {
+      for (const [server, client, status] of [
+        [null, undefined, 200],
+        ['', undefined, 200],
+        [null, '', 200],
+        ['v2', 'v2', 200],
+        ['v2', undefined, 409],
+        [null, 'v1', 409],
+        ['v2', 'v1', 409],
+      ]) {
+        const app = new Hono()
+        app.use(
+          '*',
+          createInertiaMiddleware({ ...(server !== null && { version: () => server }), view: ({ body }) => body }),
+        )
+        app.get('/', (ctx) => ctx.var.Inertia.render('Home'))
+        const requestHeaders = { 'X-Inertia': 'true' }
+        if (client !== undefined) requestHeaders['X-Inertia-Version'] = client
+        const response = await app.request('/', { headers: requestHeaders })
+        assert.equal(response.status, status)
+        if (status === 200) assert.equal((await response.json()).component, 'Home')
+        else assert.equal(response.headers.get('X-Inertia-Location'), 'http://localhost/')
+      }
+    })
+
     const app = new Hono()
     const current = (ctx) => (entry.endsWith('/async') ? Inertia : ctx.var.Inertia)
     app.use('*', createInertiaMiddleware({ version: () => 'test', view: ({ body }) => body }))
