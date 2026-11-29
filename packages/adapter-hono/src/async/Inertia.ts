@@ -49,7 +49,9 @@ export const Inertia = new Proxy<InertiaProxy>(
         throw new Error('Unable to access Inertia instance: Not inside Inertia async context.')
       }
 
-      return Reflect.get(target, property, receiver)
+      const value = Reflect.get(target, property)
+
+      return typeof value === 'function' ? value.bind(target) : value
     },
   },
 )

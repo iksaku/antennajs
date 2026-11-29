@@ -119,6 +119,8 @@ export class Inertia {
       { ...this._sharedProps, ...props },
       this._view,
       this._ssr,
+      this._clearHistory,
+      this._encryptHistory,
     )
   }
 
