@@ -1,6 +1,7 @@
 export * from './Inertia'
 export * from './InertiaResponse'
 export { AlwaysProp, DeferProp, LazyProp, MergeProp, OptionalProp, ScrollProp } from './props'
+export { type InertiaSession, Session } from './Session'
 export { BaseScrollMetadata, ScrollMetadata } from './scroll'
 export { Header } from './support'
 export * from './types'

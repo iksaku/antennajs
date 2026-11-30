@@ -149,6 +149,14 @@ createInertiaMiddleware({
 })
 ```
 
+### Sessions
+
+You can provide the visitor's session with `ctx.set('session', session)` before
+the Inertia middleware runs. Use the `InertiaSession` interface exported by
+`@antennajs/adapter-hono`: synchronous `get(key)`, `set(key, value)`, and
+`unset(key)` methods. Providing a session enables `ctx.var.Inertia.clearHistory()`.
+Your session middleware must save changes on redirects so the next request can read them.
+
 ### Sharing data
 
 You can make pieces of data available to Inertia on every request. This is typically done

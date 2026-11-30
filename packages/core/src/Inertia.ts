@@ -2,6 +2,7 @@ import { get, set } from 'es-toolkit/compat'
 import type { Promisable } from 'type-fest'
 import { InertiaResponse, type ThenableInertiaResponse } from './InertiaResponse'
 import { AlwaysProp, DeferProp, LazyProp, MergeProp, OptionalProp, ScrollProp } from './props'
+import { type InertiaSession, Session } from './Session'
 import type { BaseScrollMetadata } from './scroll'
 import { Header } from './support'
 import type {
@@ -15,17 +16,23 @@ import type {
 } from './types'
 import { value } from './util'
 
+const CLEAR_HISTORY = 'clear_history'
+
 export class Inertia {
   protected _version: InertiaVersion = null
   protected _sharedProps: InertiaSharedProps = {}
   protected _view: InertiaView | undefined = undefined
   protected _ssr: InertiaSSR | undefined = undefined
-  protected _clearHistory = false
+  readonly #session?: Session
   protected _encryptHistory = false
 
-  public constructor(protected readonly _rootElementId = 'app') {
+  public constructor(
+    protected readonly _rootElementId = 'app',
+    session?: InertiaSession,
+  ) {
     // Clean up id
     this._rootElementId = this._rootElementId.replaceAll(/^['"]+|['"]+$/g, '')
+    if (session !== undefined) this.#session = new Session(session)
   }
 
   public share(key: string | InertiaSharedProps, value: unknown = undefined): void {
@@ -59,8 +66,13 @@ export class Inertia {
     return value(this._version)
   }
 
+  public get session(): Session | undefined {
+    return this.#session
+  }
+
   public clearHistory(): void {
-    this._clearHistory = true
+    if (!this.#session) throw new Error('clearHistory() requires passing an InertiaSession to Inertia.')
+    this.#session.set(CLEAR_HISTORY, true)
   }
 
   public encryptHistory(encrypt = true): void {
@@ -119,7 +131,7 @@ export class Inertia {
       { ...this._sharedProps, ...props },
       this._view,
       this._ssr,
-      this._clearHistory,
+      this.#session?.pull(CLEAR_HISTORY) === true,
       this._encryptHistory,
     )
   }

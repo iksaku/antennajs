@@ -7,7 +7,7 @@ export class Inertia extends BaseInertia {
     protected readonly ctx: InertiaContext,
     _rootElementId = 'app',
   ) {
-    super(_rootElementId)
+    super(_rootElementId, ctx.get('session'))
   }
 
   public static from(ctx: InertiaContext): Inertia {

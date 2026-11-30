@@ -5,11 +5,17 @@ import { test } from 'node:test'
 const require = createRequire(import.meta.url)
 const headers = { 'X-Inertia': 'true', 'X-Inertia-Version': 'test' }
 
+class Session extends Map {
+  unset(key) {
+    this.delete(key)
+  }
+}
+
 for (const [format, load] of [
   ['ESM', (name) => import(name)],
   ['CommonJS', (name) => require(name)],
 ]) {
-  const { Inertia: Core, ScrollMetadata } = await load('@antennajs/core')
+  const { Inertia: Core, ScrollMetadata, Session: ScopedSession } = await load('@antennajs/core')
   const { Hono } = await load('hono')
   const historyCases = [
     { clear: false, encrypt: false },
@@ -18,16 +24,45 @@ for (const [format, load] of [
     { clear: true, encrypt: true },
   ]
 
+  test(`${format}: construction rejects invalid stores and does not resolve callbacks`, () => {
+    const invalid = { get() {}, set() {} }
+    const error = { name: 'TypeError', message: /get, set and unset/ }
+    assert.throws(() => new ScopedSession(invalid), error)
+    for (const store of [invalid, null, () => new Session()]) {
+      assert.throws(() => new Core('app', store), error)
+    }
+  })
+
+  test(`${format}: pulling a session value leaves the same-named application key alone`, () => {
+    const store = new Session([['notice', 'app notice']])
+    const session = new ScopedSession(store)
+    session.set('notice', false)
+    assert.equal(session.pull('notice', 'missing'), false)
+    assert.equal(session.pull('notice', 'missing'), 'missing')
+    assert.equal(store.get('notice'), 'app notice')
+  })
+
   test(`${format}: core forwards history settings`, async () => {
+    assert.throws(() => new Core().clearHistory(), {
+      message: 'clearHistory() requires passing an InertiaSession to Inertia.',
+    })
     for (const { clear, encrypt } of historyCases) {
-      const inertia = new Core()
-      if (clear) inertia.clearHistory()
+      const session = new Session([['user', 7]])
+      const inertia = new Core('app', session)
+      assert.equal(inertia.session.store, session)
+      if (clear) {
+        inertia.clearHistory()
+        assert.equal(session.get('inertia.clear_history'), true)
+      }
       inertia.encryptHistory()
       inertia.encryptHistory(encrypt)
-      const response = await inertia.render(new Request('https://example.test/', { headers }), 'History')
+      const request = new Request('https://example.test/', { headers })
+      const response = await inertia.render(request, 'History')
       const page = await response.json()
       assert.equal(page.clearHistory, clear)
       assert.equal(page.encryptHistory, encrypt)
+      assert.equal((await (await inertia.render(request, 'Again')).json()).clearHistory, false)
+      assert.equal(session.get('user'), 7)
     }
   })
 
@@ -58,9 +93,80 @@ for (const [format, load] of [
       }
     })
 
+    test(`${format} ${entry}: clearHistory survives redirects and clears only the next page in that session`, async () => {
+      const app = new Hono()
+      const sessions = { alice: new Session(), bob: new Session() }
+      const instance = (ctx) => (entry.endsWith('/async') ? Inertia : ctx.var.Inertia)
+      app.use('*', (ctx, next) => {
+        ctx.set('session', sessions[ctx.req.header('test-user')])
+        return next()
+      })
+      app.use(
+        '*',
+        createInertiaMiddleware({
+          version: () => 'test',
+          view: ({ body }) => body,
+        }),
+      )
+      app.post('/logout', (ctx) => {
+        instance(ctx).clearHistory()
+        if (ctx.req.query('flush')) ctx.var.session.clear()
+        return ctx.redirect('/continue', 303)
+      })
+      app.get('/continue', (ctx) => ctx.redirect('/page'))
+      app.get('/page', (ctx) => instance(ctx).render('Page'))
+      app.post('/replace-store', (ctx) => {
+        ctx.set('session', sessions.bob)
+        instance(ctx).clearHistory()
+        return ctx.redirect('/page', 303)
+      })
+      const alice = { ...headers, 'test-user': 'alice' }
+      const redirect = await app.request('/logout', { method: 'POST', headers: alice })
+      assert.equal(redirect.status, 303)
+      const hop = await app.request(redirect.headers.get('Location'), { headers: alice })
+      assert.equal(hop.status, 302)
+      const target = hop.headers.get('Location')
+      const other = await app.request(target, { headers: { ...headers, 'test-user': 'bob' } })
+      assert.equal((await other.json()).clearHistory, false)
+      const fullPage = await app.request(target, { headers: { 'test-user': 'alice' } })
+      assert.match(await fullPage.text(), /&quot;clearHistory&quot;:true/)
+      assert.equal((await (await app.request(target, { headers: alice })).json()).clearHistory, false)
+
+      await app.request('/logout', { method: 'POST', headers: alice })
+      const stale = await app.request(target, { headers: { ...alice, 'X-Inertia-Version': 'old' } })
+      assert.equal(stale.status, 409)
+      const reload = await app.request(stale.headers.get('X-Inertia-Location'), { headers: { 'test-user': 'alice' } })
+      assert.match(await reload.text(), /&quot;clearHistory&quot;:false/)
+
+      await app.request('/logout?flush=1', { method: 'POST', headers: alice })
+      assert.equal((await (await app.request(target, { headers: alice })).json()).clearHistory, false)
+
+      await app.request('/replace-store', { method: 'POST', headers: alice })
+      assert.equal((await (await app.request(target, { headers: alice })).json()).clearHistory, true)
+      const bob = await app.request(target, { headers: { ...headers, 'test-user': 'bob' } })
+      assert.equal((await bob.json()).clearHistory, false)
+    })
+
     const app = new Hono()
     const current = (ctx) => (entry.endsWith('/async') ? Inertia : ctx.var.Inertia)
+
+    app.use('/history', (ctx, next) => {
+      ctx.set('session', new Session())
+      return next()
+    })
     app.use('*', createInertiaMiddleware({ version: () => 'test', view: ({ body }) => body }))
+    test(`${format} ${entry}: a missing session only prevents clearing history`, async () => {
+      app.get('/without-session', (ctx) => {
+        const inertia = current(ctx)
+        assert.equal(inertia.session, undefined)
+        assert.throws(() => inertia.clearHistory(), /InertiaSession/)
+        inertia.encryptHistory()
+        return inertia.render('History')
+      })
+      const page = await (await app.request('/without-session', { headers })).json()
+      assert.equal(page.clearHistory, false)
+      assert.equal(page.encryptHistory, true)
+    })
     app.get('/history', (ctx) => {
       const inertia = current(ctx)
       if (ctx.req.query('clear') === 'true') inertia.clearHistory()

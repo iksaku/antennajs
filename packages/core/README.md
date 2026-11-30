@@ -11,6 +11,13 @@ writen completely in JavaScript.
 - 📝 Server-side Rendering without running extra processes.
 - 🛠️ Customizable middleware logic.
 
+## Sessions
+
+You can pass the visitor's session to `new Inertia('app', session)`. The optional
+session implements `InertiaSession` from `@antennajs/core`: synchronous `get(key)`,
+`set(key, value)`, and `unset(key)` methods. Providing a session enables
+`inertia.clearHistory()` across redirects.
+
 ## Available Adapters
 
 - [HonoJS](https://github.com/iksaku/antennajs/tree/main/packages/adapter-hono)
