@@ -156,8 +156,16 @@ export class InertiaResponse implements PromiseLike<Response> {
       throw new Error('Inertia View has not been provided. Please bring your own view.')
     }
 
-    const { head, body } = this._ssr ? await this._ssr(page) : { head: [], body: this.renderRootElement(page) }
+    let ssr: Awaited<ReturnType<InertiaSSR>> = null
+    if (this._ssr) {
+      try {
+        ssr = await this._ssr(page)
+      } catch (error) {
+        console.error(error)
+      }
+    }
 
+    const { head, body } = ssr ?? { head: [], body: this.renderRootElement(page) }
     const renderProps: InertiaRenderProps = {
       request: this.request,
       data: this._viewData,

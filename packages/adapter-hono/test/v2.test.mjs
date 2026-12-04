@@ -121,6 +121,37 @@ for (const [format, load] of [
   for (const entry of ['@antennajs/adapter-hono', '@antennajs/adapter-hono/async']) {
     const { Inertia, createInertiaMiddleware } = await load(entry)
 
+    test(`${format} ${entry}: skipped or failed SSR serves the normal initial page`, async (t) => {
+      t.mock.method(console, 'error', () => {})
+      const failure = new Error('Renderer unavailable')
+      for (const useScriptElementForInitialPage of [false, true]) {
+        const visit = (ssr) => {
+          const app = new Hono().use(
+            createInertiaMiddleware({
+              rootElementId: 'feed',
+              useScriptElementForInitialPage,
+              ssr,
+              view: ({ head, body }) => `<head>${head.join('')}</head><body>${body}</body>`,
+            }),
+          )
+          app.get('/feed', (ctx) => ctx.var.Inertia.render('Feed', { rows: [9, 2] }))
+          return app.request('/feed')
+        }
+        const expected = await (await visit()).text()
+        for (const render of [
+          async () => null,
+          () => Promise.reject(failure),
+          () => {
+            throw failure
+          },
+        ]) {
+          const response = await visit(render)
+          assert.equal(response.status, 200)
+          assert.equal(await response.text(), expected)
+        }
+      }
+    })
+
     test(`${format} ${entry}: the initial page script carries the same page as an Inertia visit`, async () => {
       const message = 'A & B: "quoted" </ScRiPt> <!-- <example> &lt; ☃'
       const app = new Hono().use(

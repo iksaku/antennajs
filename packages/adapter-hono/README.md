@@ -486,6 +486,10 @@ createInertiaMiddleware({
 })
 ```
 
+To skip server rendering for a page, return `null` from your async `ssr` callback.
+If the callback throws or rejects, AntennaJS logs the error on the server and sends
+the same initial HTML as when SSR is disabled. The browser then renders the page.
+
 Here are some implementation examples for different frameworks:
 
 <details>

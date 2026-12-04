@@ -26,7 +26,7 @@ export type InertiaPageResponse = Omit<Page, 'props' | 'rememberedState' | 'flas
   onceProps?: Record<string, { prop: string; expiresAt: number | null }>
 }
 
-export type InertiaSSR = (page: InertiaPageResponse) => Promise<{ head: string[]; body: string }>
+export type InertiaSSR = (page: InertiaPageResponse) => Promise<{ head: string[]; body: string } | null>
 
 export interface ArrayCastable {
   toArray<T = unknown>(): Promisable<T[]>
