@@ -128,7 +128,7 @@ export class InertiaResponse implements PromiseLike<Response> {
         clearHistory: this._clearHistory,
         encryptHistory: this._encryptHistory,
       },
-      ...this.resolveMergeProps(),
+      ...this.resolveMergeProps(props),
       ...this.resolveDeferredProps(),
       ...this.resolveOnceProps(),
       ...this.resolveCacheDirections(),
@@ -291,10 +291,6 @@ export class InertiaResponse implements PromiseLike<Response> {
     const entries = Array.isArray(props) ? props.entries() : Object.entries(props)
 
     for (let [key, value] of entries) {
-      if (value instanceof ScrollProp) {
-        value.configureMergeIntent(this.request)
-      }
-
       if (isFunction(value)) {
         value = await value()
       } else if (value instanceof BaseProp) {
@@ -396,8 +392,13 @@ export class InertiaResponse implements PromiseLike<Response> {
   /**
    * Resolve merge props configuration for client-side prop merging.
    */
-  protected resolveMergeProps(): Record<string, string[]> {
+  protected resolveMergeProps(resolved: InertiaSharedProps = {}): Record<string, string[]> {
     const mergeProps = this.getMergePropsForRequest()
+    for (const [key, prop] of Object.entries(mergeProps)) {
+      if (prop instanceof ScrollProp && Object.hasOwn(resolved, key)) {
+        prop.configureMergeIntent(this.request, resolved[key])
+      }
+    }
 
     return pickBy(
       {

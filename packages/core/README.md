@@ -51,13 +51,16 @@ callback and call `.defer()` on the scroll prop:
 
 ```ts
 return inertia.render(request, 'Feed', {
-  posts: Inertia.scroll(() => loadPosts(), 'data', paginationMetadata).defer(),
+  posts: Inertia.scroll(() => loadPosts(), undefined, paginationMetadata).defer(),
 })
 ```
 
 Wrap `InfiniteScroll` in the client's [Deferred component](https://inertiajs.com/docs/v2/data-props/deferred-props)
 for `posts` to show a fallback while the list loads. Use `.defer('feed')` to fetch
 the list together with other deferred props in the `feed` group.
+
+You can omit the wrapper for a bare array or a page shaped like `{ data: [...] }`.
+For another list key, such as `{ rows: [...] }`, pass `'rows'` as the second argument.
 
 ## Available Adapters
 

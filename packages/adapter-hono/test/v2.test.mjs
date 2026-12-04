@@ -515,41 +515,48 @@ for (const [format, load] of [
 
     class ScrollPage {
       constructor(metadata) {
+        this.toInertiaProperty = () => ({ data: [{ id: 17 }] })
         this.toInertiaScrollMetadata = () => metadata
       }
     }
+    const shared = Core.scroll({ data: [{ id: 17 }] }, undefined, metadata())
     const scrollCases = {
       instance: () => Inertia.scroll({ data: [{ id: 17 }] }, 'data', metadata()),
       callback: () => Inertia.scroll({ data: [{ id: 17 }] }, 'data', () => metadata()),
       asyncCallback: () => Inertia.scroll({ data: [{ id: 17 }] }, 'data', async () => metadata()),
+      bareList: () => Inertia.scroll(async () => [{ id: 17 }], undefined, metadata()),
       value: () => Inertia.scroll(metadata()),
       providerInstance: () => Inertia.scroll(new ScrollPage(metadata())),
       providerObject: () => Inertia.scroll(new ScrollPage(pagination)),
-      coreProp: () => Core.scroll({ data: [{ id: 17 }] }, 'data', metadata()),
+      coreProp: () => shared,
     }
     app.get('/scroll/:kind', (ctx) => current(ctx).render('Scroll', { posts: scrollCases[ctx.req.param('kind')]() }))
 
     test(`${format} ${entry}: core metadata works with scroll values, providers and merge intents`, async () => {
       for (const kind of Object.keys(scrollCases)) {
-        for (const intent of ['append', 'prepend', 'reset']) {
+        for (const intent of ['default', 'append', 'prepend', 'reset']) {
           const response = await app.request(`/scroll/${kind}`, {
             headers: {
               ...headers,
               'X-Inertia-Partial-Component': 'Scroll',
               'X-Inertia-Partial-Data': 'posts',
-              ...(intent === 'reset'
-                ? { 'X-Inertia-Reset': 'posts' }
-                : { 'X-Inertia-Infinite-Scroll-Merge-Intent': intent }),
+              ...(intent === 'reset' && { 'X-Inertia-Reset': 'posts' }),
+              ...(['prepend', 'append'].includes(intent) && { 'X-Inertia-Infinite-Scroll-Merge-Intent': intent }),
             },
           })
           assert.equal(response.status, 200, `${kind} ${intent}`)
           const page = await response.json()
           assert.deepEqual(page.scrollProps, { posts: { ...pagination, reset: intent === 'reset' } })
-          if (['instance', 'callback', 'asyncCallback', 'coreProp'].includes(kind)) {
-            assert.deepEqual(page.props.posts, { data: [{ id: 17 }] })
-            assert.deepEqual(page.mergeProps, intent === 'append' ? ['posts.data'] : undefined)
-            assert.deepEqual(page.prependProps, intent === 'prepend' ? ['posts.data'] : undefined)
+          if (kind !== 'value') {
+            assert.deepEqual(page.props.posts, kind === 'bareList' ? [{ id: 17 }] : { data: [{ id: 17 }] })
           }
+          const path = ['value', 'bareList'].includes(kind) ? 'posts' : 'posts.data'
+          assert.deepEqual(
+            page.mergeProps,
+            ['default', 'append'].includes(intent) ? [path] : undefined,
+            `${kind} ${intent}`,
+          )
+          assert.deepEqual(page.prependProps, intent === 'prepend' ? [path] : undefined, `${kind} ${intent}`)
         }
       }
     })
