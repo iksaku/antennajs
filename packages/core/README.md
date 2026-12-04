@@ -62,6 +62,18 @@ the list together with other deferred props in the `feed` group.
 You can omit the wrapper for a bare array or a page shaped like `{ data: [...] }`.
 For another list key, such as `{ rows: [...] }`, pass `'rows'` as the second argument.
 
+## Inertia v2 client future options
+
+### Script element for initial page data
+
+Inertia v2 defaults to the root element's `data-page` attribute. Starting in
+v2.2.20, the client can opt into a JSON script element, the [format required by the v3 client](https://inertiajs.com/docs/v3/getting-started/upgrade-guide#future-options-removed).
+
+Call `inertia.useScriptElementForInitialPage()` before rendering and set
+[`defaults.future.useScriptElementForInitialPage`](https://inertiajs.com/docs/v2/installation/client-side-setup#script-element-for-page-data)
+to `true` in `createInertiaApp`. For SSR, use the latest v2 client adapter and
+enable the same setting in your SSR entry point.
+
 ## Available Adapters
 
 - [HonoJS](https://github.com/iksaku/antennajs/tree/main/packages/adapter-hono)

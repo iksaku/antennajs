@@ -88,6 +88,16 @@ for (const [format, load] of [
     }
   })
 
+  test(`${format}: the SSR renderer owns the markup even when the initial page script is enabled`, async () => {
+    const inertia = new Core()
+    inertia.useScriptElementForInitialPage()
+    inertia.setView(({ head, body }) => head.join('') + body)
+    inertia.setSSR(async (page) => ({ head: [`<title>${page.component}</title>`], body: '<main>Rendered</main>' }))
+
+    const response = await inertia.render(new Request('https://example.test/'), 'Home')
+    assert.equal(await response.text(), '<title>Home</title><main>Rendered</main>')
+  })
+
   test(`${format}: class providers compose with existing page props`, async () => {
     class Rows {
       #ids = [9, 2]
@@ -110,6 +120,30 @@ for (const [format, load] of [
 
   for (const entry of ['@antennajs/adapter-hono', '@antennajs/adapter-hono/async']) {
     const { Inertia, createInertiaMiddleware } = await load(entry)
+
+    test(`${format} ${entry}: the initial page script carries the same page as an Inertia visit`, async () => {
+      const message = 'A & B: "quoted" </ScRiPt> <!-- <example> &lt; ☃'
+      const app = new Hono().use(
+        createInertiaMiddleware({
+          rootElementId: 'sales&ops',
+          useScriptElementForInitialPage: true,
+          view: ({ body }) => body,
+        }),
+      )
+      app.get('/sales', (ctx) => ctx.var.Inertia.render('Sales', { message }))
+
+      const html = await (await app.request('/sales')).text()
+      const script = html.match(/<script\b([^>]*)>([^<]*)<\/script>/i)
+      assert.ok(script, 'expected an initial page script containing JSON, not HTML markup')
+      assert.match(script[1], /\btype="application\/json"/)
+      assert.match(script[1], /\bdata-page="sales&amp;ops"/)
+      assert.match(html, /<div id="sales&amp;ops"><\/div>/)
+
+      const page = await (await app.request('/sales', { headers: { 'X-Inertia': 'true' } })).json()
+      assert.equal(page.props.message, message)
+      assert.deepEqual(JSON.parse(script[2]), page)
+    })
+
     test(`${format} ${entry}: only real asset version mismatches force a reload`, async () => {
       for (const [server, client, status] of [
         [null, undefined, 200],

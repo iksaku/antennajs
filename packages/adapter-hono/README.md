@@ -569,3 +569,23 @@ createInertiaMiddleware({
 
 Instructions for official framework adapters can be found in [Inertia's SSR Documentation](https://inertiajs.com/server-side-rendering#client-side-hydration).
 Otherwise, please consult your framework-specific adapter for more details.
+
+## Inertia v2 client future options
+
+### Script element for initial page data
+
+Inertia v2 defaults to the root element's `data-page` attribute. Starting in
+v2.2.20, the client can opt into a JSON script element, the [format required by the v3 client](https://inertiajs.com/docs/v3/getting-started/upgrade-guide#future-options-removed).
+
+Set `useScriptElementForInitialPage: true` in `createInertiaMiddleware` and enable
+the matching [v2 client option](https://inertiajs.com/docs/v2/installation/client-side-setup#script-element-for-page-data):
+
+```js
+createInertiaApp({
+  defaults: { future: { useScriptElementForInitialPage: true } },
+  // ...
+})
+```
+
+For SSR, use the latest v2 client adapter and enable the same setting in your
+SSR entry point, which renders the root element.

@@ -12,6 +12,10 @@ export abstract class Middleware {
     return 'app'
   }
 
+  protected get useScriptElementForInitialPage(): boolean {
+    return false
+  }
+
   public session(_ctx: Context): InertiaSession | undefined {
     return undefined
   }
@@ -72,6 +76,7 @@ export abstract class Middleware {
       inertia.share(this.share(request))
       for (const [key, value] of Object.entries(this.shareOnce(request))) inertia.shareOnce(key, value)
       inertia.setView(this.view.bind(this))
+      inertia.useScriptElementForInitialPage(this.useScriptElementForInitialPage)
       inertia.setSSR(this.ssr())
 
       ctx.set('Inertia', inertia)
@@ -138,6 +143,7 @@ export abstract class Middleware {
 
 export type InertiaMiddlewareOpts = {
   rootElementId?: string
+  useScriptElementForInitialPage?: boolean
   session?: Middleware['session']
   withAllErrors?: boolean
   version?: (request: HonoRequest) => string | null
@@ -153,6 +159,10 @@ export function createMiddlewareFrom(base: typeof Middleware, opts: InertiaMiddl
   const middleware = new (class extends base {
     public get rootElementId(): string {
       return opts.rootElementId ?? super.rootElementId
+    }
+
+    protected get useScriptElementForInitialPage() {
+      return opts.useScriptElementForInitialPage ?? super.useScriptElementForInitialPage
     }
 
     public session(ctx: Context) {

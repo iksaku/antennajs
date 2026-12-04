@@ -22,6 +22,7 @@ export class Inertia {
   protected _version: InertiaVersion = null
   protected _sharedProps: InertiaSharedProps = {}
   protected _view: InertiaView | undefined = undefined
+  protected _useScriptElementForInitialPage = false
   protected _ssr: InertiaSSR | undefined = undefined
   readonly #session?: Session
   protected _encryptHistory = false
@@ -99,6 +100,10 @@ export class Inertia {
     this._view = view
   }
 
+  public useScriptElementForInitialPage(enabled = true): void {
+    this._useScriptElementForInitialPage = enabled
+  }
+
   public setSSR(ssr: InertiaSSR | undefined): void {
     this._ssr = ssr
   }
@@ -154,6 +159,7 @@ export class Inertia {
       this.#session?.pull(CLEAR_HISTORY) === true,
       this._encryptHistory,
       this,
+      this._useScriptElementForInitialPage,
     )
   }
 

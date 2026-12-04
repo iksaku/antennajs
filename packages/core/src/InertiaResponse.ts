@@ -51,6 +51,7 @@ export class InertiaResponse implements PromiseLike<Response> {
     protected _clearHistory = false,
     protected _encryptHistory = false,
     private readonly inertia?: Inertia,
+    protected readonly _useScriptElementForInitialPage = false,
   ) {}
 
   public flash(key: string | Record<string, unknown>, value: unknown = null): ThenableInertiaResponse {
@@ -155,12 +156,7 @@ export class InertiaResponse implements PromiseLike<Response> {
       throw new Error('Inertia View has not been provided. Please bring your own view.')
     }
 
-    const { head, body } = !this._ssr
-      ? {
-          head: [],
-          body: `<div id="${this._rootElementId}" data-page="${encode(JSON.stringify(page))}"></div>`,
-        }
-      : await this._ssr(page)
+    const { head, body } = this._ssr ? await this._ssr(page) : { head: [], body: this.renderRootElement(page) }
 
     const renderProps: InertiaRenderProps = {
       request: this.request,
@@ -175,6 +171,18 @@ export class InertiaResponse implements PromiseLike<Response> {
         'Content-Type': 'text/html; charset=UTF-8',
       },
     })
+  }
+
+  protected renderRootElement(page: InertiaPageResponse): string {
+    const id = encode(this._rootElementId)
+    const json = JSON.stringify(page)
+
+    if (this._useScriptElementForInitialPage) {
+      const data = json.replaceAll('<', '\\u003C').replaceAll('>', '\\u003E')
+      return `<script data-page="${id}" type="application/json">${data}</script><div id="${id}"></div>`
+    }
+
+    return `<div id="${id}" data-page="${encode(json)}"></div>`
   }
 
   /**
