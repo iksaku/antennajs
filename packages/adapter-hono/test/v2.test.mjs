@@ -533,6 +533,33 @@ for (const [format, load] of [
       assert.equal(loads, 1)
     })
 
+    test(`${format} ${entry}: a plain scroll paginator keeps its metadata method and lazy rows`, async () => {
+      const paginator = {
+        data: [{ id: () => 17 }],
+        toInertiaScrollMetadata() {
+          return { ...pagination, currentPage: this.data[0].id() }
+        },
+      }
+      const pages = new Hono().use(createInertiaMiddleware({ view: ({ body }) => body }))
+      pages.get('/', (ctx) =>
+        current(ctx).render('Scroll', {
+          posts: Inertia.scroll(paginator, undefined, ctx.req.query('explicit') ? metadata() : undefined),
+        }),
+      )
+
+      for (const explicit of [false, true]) {
+        const response = await pages.request(explicit ? '/?explicit=1' : '/', { headers: { 'X-Inertia': 'true' } })
+        assert.equal(response.status, 200)
+        const page = await response.json()
+        assert.deepEqual(page.props.posts, { data: [{ id: 17 }] })
+        assert.deepEqual(page.scrollProps.posts, {
+          ...pagination,
+          currentPage: explicit ? 'current' : 17,
+          reset: false,
+        })
+      }
+    })
+
     class ScrollPage {
       constructor(metadata) {
         this.metadata = metadata

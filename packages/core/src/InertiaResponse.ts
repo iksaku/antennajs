@@ -22,6 +22,7 @@ import {
   objectGroupBy,
   objectPartition,
   providesInertiaProperties,
+  providesInertiaScrollMetadata,
   value,
 } from './util'
 
@@ -303,6 +304,7 @@ export class InertiaResponse implements PromiseLike<Response> {
         value = await value.resolve()
       }
 
+      const paginator = props[key] instanceof ScrollProp ? value : undefined
       const currentKey = parentKey ? `${parentKey}.${key}` : String(key)
 
       if (castsToInertiaProperty(value)) {
@@ -313,8 +315,14 @@ export class InertiaResponse implements PromiseLike<Response> {
         value = await value.toArray()
       }
 
-      if (Array.isArray(value) || isPlainObject(value)) {
-        value = await this.resolvePropertyInstances(value, currentKey)
+      if (Array.isArray(value)) {
+        value = await this.resolvePropertyInstances([...value], currentKey)
+      } else if (isPlainObject(value)) {
+        const data =
+          value === paginator && providesInertiaScrollMetadata(value)
+            ? omit(value, ['toInertiaScrollMetadata'])
+            : { ...value }
+        value = await this.resolvePropertyInstances(data, currentKey)
       }
 
       props[key] = value
