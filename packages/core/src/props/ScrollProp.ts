@@ -20,6 +20,7 @@ import { MergeableProp } from './MergeableProp'
  */
 export class ScrollProp<TValue extends InertiaPrimitive> extends MergeableProp {
   protected _resolved: Promisable<TValue> = undefined
+  protected _deferGroup?: string
 
   public constructor(
     protected value: MaybeResolvable<TValue>,
@@ -28,6 +29,19 @@ export class ScrollProp<TValue extends InertiaPrimitive> extends MergeableProp {
   ) {
     super()
     this._merge = true
+  }
+
+  public defer(group = 'default'): this {
+    this._deferGroup = group
+    return this
+  }
+
+  public shouldDefer(): boolean {
+    return this._deferGroup !== undefined
+  }
+
+  public group(): string {
+    return this._deferGroup ?? 'default'
   }
 
   public configureMergeIntent(request: Request): this {

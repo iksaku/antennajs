@@ -44,6 +44,21 @@ pages. A partial reload that requests `countries` fetches it again.
 - `.as('country-list')` lets different prop names reuse the same value.
 - Optional, deferred, and merge props also support `.once()`.
 
+## Deferred infinite scrolling
+
+To render a feed page before its first batch of posts loads, pass the query as a
+callback and call `.defer()` on the scroll prop:
+
+```ts
+return inertia.render(request, 'Feed', {
+  posts: Inertia.scroll(() => loadPosts(), 'data', paginationMetadata).defer(),
+})
+```
+
+Wrap `InfiniteScroll` in the client's [Deferred component](https://inertiajs.com/docs/v2/data-props/deferred-props)
+for `posts` to show a fallback while the list loads. Use `.defer('feed')` to fetch
+the list together with other deferred props in the `feed` group.
+
 ## Available Adapters
 
 - [HonoJS](https://github.com/iksaku/antennajs/tree/main/packages/adapter-hono)

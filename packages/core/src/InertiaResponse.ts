@@ -207,7 +207,11 @@ export class InertiaResponse implements PromiseLike<Response> {
    */
   protected resolvePartialProperties(props: InertiaSharedProps): InertiaSharedProps {
     if (!this.isPartial()) {
-      return pickBy(props, (value) => !(value instanceof BaseProp && value.ignoreFirstLoad))
+      return pickBy(
+        props,
+        (prop) =>
+          !(prop instanceof BaseProp && prop.ignoreFirstLoad) && !(prop instanceof ScrollProp && prop.shouldDefer()),
+      )
     }
 
     const only = this.getOnlyProps()
@@ -460,16 +464,12 @@ export class InertiaResponse implements PromiseLike<Response> {
       return {}
     }
 
+    const deferred = pickBy(
+      this._props,
+      (prop) => prop instanceof DeferProp || (prop instanceof ScrollProp && prop.shouldDefer()),
+    ) as InertiaSharedProps<DeferProp<InertiaPrimitive> | ScrollProp<InertiaPrimitive>>
     const deferredProps = mapValues(
-      objectGroupBy(
-        // Only keep Defer props
-        this.excludeRememberedOnce(pickBy(this._props, (prop) => prop instanceof DeferProp)) as InertiaSharedProps<
-          DeferProp<InertiaPrimitive>
-        >,
-        // And make groups
-        (prop) => prop.group(),
-      ),
-      // Finally, transform each group to be an array of prop string keys
+      objectGroupBy(this.excludeRememberedOnce(deferred), (prop) => prop.group()),
       (group) => Object.keys(group),
     )
 
@@ -481,6 +481,7 @@ export class InertiaResponse implements PromiseLike<Response> {
    */
   protected async resolveScrollProps(): Promise<{ scrollProps?: InertiaPageResponse['scrollProps'] }> {
     const resetProps = this.getResetProps()
+    const isPartial = this.isPartial()
 
     const scrollProps: InertiaPageResponse['scrollProps'] = {}
 
@@ -489,6 +490,7 @@ export class InertiaResponse implements PromiseLike<Response> {
         ScrollProp<InertiaPrimitive>
       >,
     )) {
+      if (!isPartial && prop.shouldDefer()) continue
       scrollProps[key] = {
         ...(await prop.metadata()),
         reset: resetProps.includes(key),

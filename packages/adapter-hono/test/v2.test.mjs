@@ -471,6 +471,48 @@ for (const [format, load] of [
 
     const pagination = { pageName: 'cursor', previousPage: 'before', nextPage: null, currentPage: 'current' }
     const metadata = () => new ScrollMetadata('cursor', 'before', null, 'current')
+
+    test(`${format} ${entry}: deferred scroll waits for its partial reload`, async () => {
+      const pages = new Hono()
+      let loads = 0
+      pages.use(createInertiaMiddleware({ view: ({ body }) => body }))
+      pages.get('/', (ctx) =>
+        current(ctx).render('Feed', {
+          posts: Inertia.scroll(async () => ({ rows: [++loads] }), 'rows', metadata).defer('feed'),
+          count: Inertia.defer(() => 5, 'feed'),
+          archive: Inertia.scroll([], 'data', metadata()).defer(),
+          pinned: Inertia.scroll({ data: [42] }, 'data', metadata()),
+        }),
+      )
+      const visit = async (extra = {}) => {
+        const response = await pages.request('/', { headers: { 'X-Inertia': 'true', ...extra } })
+        assert.equal(response.status, 200)
+        return response.json()
+      }
+
+      const first = await visit()
+      assert.deepEqual(first.props, { errors: {}, pinned: { data: [42] } })
+      assert.deepEqual(first.deferredProps, { feed: ['posts', 'count'], default: ['archive'] })
+      assert.deepEqual(first.scrollProps, { pinned: { ...pagination, reset: false } })
+
+      const partial = { 'X-Inertia-Partial-Component': 'Feed' }
+      const other = await visit({ ...partial, 'X-Inertia-Partial-Data': 'count' })
+      assert.deepEqual(other.props, { errors: {}, count: 5 })
+      assert.equal(other.scrollProps, undefined)
+      assert.equal(loads, 0)
+
+      const feed = await visit({
+        ...partial,
+        'X-Inertia-Partial-Data': 'posts',
+        'X-Inertia-Infinite-Scroll-Merge-Intent': 'prepend',
+      })
+      assert.deepEqual(feed.props, { errors: {}, posts: { rows: [1] } })
+      assert.deepEqual(feed.scrollProps, { posts: { ...pagination, reset: false } })
+      assert.deepEqual(feed.prependProps, ['posts.rows'])
+      assert.equal(feed.deferredProps, undefined)
+      assert.equal(loads, 1)
+    })
+
     class ScrollPage {
       constructor(metadata) {
         this.toInertiaScrollMetadata = () => metadata
