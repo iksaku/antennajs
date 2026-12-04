@@ -88,6 +88,26 @@ for (const [format, load] of [
     }
   })
 
+  test(`${format}: class providers compose with existing page props`, async () => {
+    class Rows {
+      #ids = [9, 2]
+      toArray() {
+        return this.#ids
+      }
+    }
+    class FeedProps {
+      toInertiaProperties({ component }) {
+        return { title: component }
+      }
+    }
+
+    const request = new Request('https://example.test/feed', {
+      headers: { ...headers, 'X-Inertia-Partial-Component': 'Feed', 'X-Inertia-Partial-Data': 'title' },
+    })
+    const response = await new Core().render(request, 'Feed', { rows: Core.always(new Rows()) }).with(new FeedProps())
+    assert.deepEqual((await response.json()).props, { rows: [9, 2], title: 'Feed' })
+  })
+
   for (const entry of ['@antennajs/adapter-hono', '@antennajs/adapter-hono/async']) {
     const { Inertia, createInertiaMiddleware } = await load(entry)
     test(`${format} ${entry}: only real asset version mismatches force a reload`, async () => {
@@ -515,8 +535,13 @@ for (const [format, load] of [
 
     class ScrollPage {
       constructor(metadata) {
-        this.toInertiaProperty = () => ({ data: [{ id: 17 }] })
-        this.toInertiaScrollMetadata = () => metadata
+        this.metadata = metadata
+      }
+      toInertiaProperty() {
+        return { data: [{ id: 17 }] }
+      }
+      toInertiaScrollMetadata() {
+        return this.metadata
       }
     }
     const shared = Core.scroll({ data: [{ id: 17 }] }, undefined, metadata())

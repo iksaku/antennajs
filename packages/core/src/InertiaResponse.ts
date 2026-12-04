@@ -1,4 +1,4 @@
-import { isFunction, isPlainObject, mapValues, merge, omit, omitBy, pick, pickBy, toMerged, uniq } from 'es-toolkit'
+import { isFunction, isPlainObject, mapValues, merge, omit, omitBy, pick, pickBy, uniq } from 'es-toolkit'
 import { castArray, omit as omitDeep, pick as pickDeep, set } from 'es-toolkit/compat'
 import { encode } from 'html-entities'
 import type { Arrayable, Promisable } from 'type-fest'
@@ -26,6 +26,11 @@ import {
 } from './util'
 
 export type ThenableInertiaResponse = PromiseLike<Response> & Omit<InertiaResponse, 'then'>
+
+// with() reads the provider's result; it doesn't choose a return type for the caller.
+type PropsProvider = {
+  toInertiaProperties(context: RenderContext): ReturnType<ProvidesInertiaProperties['toInertiaProperties']>
+}
 
 export class InertiaResponse implements PromiseLike<Response> {
   protected _viewData: Record<string, unknown> = {}
@@ -59,12 +64,9 @@ export class InertiaResponse implements PromiseLike<Response> {
    * @see {@link https://inertiajs.com/responses#properties}
    */
   public with(data: InertiaSharedProps): ThenableInertiaResponse
-  public with(props: ProvidesInertiaProperties): ThenableInertiaResponse
+  public with(props: PropsProvider): ThenableInertiaResponse
   public with(key: string, value: unknown): ThenableInertiaResponse
-  public with(
-    key: string | InertiaSharedProps | ProvidesInertiaProperties,
-    value: unknown = undefined,
-  ): ThenableInertiaResponse {
+  public with(key: string | InertiaSharedProps | PropsProvider, value: unknown = undefined): ThenableInertiaResponse {
     if (typeof key === 'string') {
       set(this._props, key, value)
     } else if (providesInertiaProperties(key)) {
@@ -191,13 +193,17 @@ export class InertiaResponse implements PromiseLike<Response> {
    * Resolve the ProvidesInertiaProperties props.
    */
   protected async resolveInertiaPropsProviders(props: InertiaSharedProps) {
+    if (!this._inertiaPropsProviders.length) return props
+
     const renderContext = new RenderContext(this._component, this.request)
+    // Copy the prop containers, but keep class instances as the receivers of their methods.
+    const resolved = merge({}, props)
 
     for (const value of this._inertiaPropsProviders) {
-      props = toMerged(props, await value.toInertiaProperties(renderContext))
+      merge(resolved, await value.toInertiaProperties(renderContext))
     }
 
-    return props
+    return resolved
   }
 
   /**
@@ -281,7 +287,7 @@ export class InertiaResponse implements PromiseLike<Response> {
   protected resolveAlways(props: InertiaSharedProps): InertiaSharedProps {
     const always = pickBy(this._props, (value) => value instanceof AlwaysProp)
 
-    return toMerged(always, props)
+    return merge(always, props)
   }
 
   /**
