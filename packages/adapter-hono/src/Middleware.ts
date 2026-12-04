@@ -1,4 +1,11 @@
-import type { InertiaRenderProps, InertiaSession, InertiaSharedProps, InertiaSSR, InertiaView } from '@antennajs/core'
+import type {
+  InertiaRenderProps,
+  InertiaSession,
+  InertiaSharedProps,
+  InertiaSSR,
+  InertiaUrlResolver,
+  InertiaView,
+} from '@antennajs/core'
 import { Header } from '@antennajs/core'
 import { filled, tap } from '@antennajs/core/util'
 import type { Context, HonoRequest, Next } from 'hono'
@@ -50,6 +57,10 @@ export abstract class Middleware {
     return null
   }
 
+  public urlResolver(): InertiaUrlResolver | undefined {
+    return undefined
+  }
+
   public share(_request: HonoRequest): InertiaSharedProps {
     return {}
   }
@@ -69,6 +80,7 @@ export abstract class Middleware {
 
     const inertia = tap(new Inertia(ctx, this.rootElementId, this.session(ctx)), (inertia) => {
       inertia.version(this.version(request))
+      inertia.resolveUrlUsing(this.urlResolver())
       inertia.share(
         'errors',
         Inertia.always(() => this.resolveValidationErrors(ctx)),
@@ -147,6 +159,7 @@ export type InertiaMiddlewareOpts = {
   session?: Middleware['session']
   withAllErrors?: boolean
   version?: (request: HonoRequest) => string | null
+  urlResolver?: InertiaUrlResolver
   share?: (request: HonoRequest) => InertiaSharedProps
   shareOnce?: Middleware['shareOnce']
   view: InertiaView
@@ -175,6 +188,10 @@ export function createMiddlewareFrom(base: typeof Middleware, opts: InertiaMiddl
 
     public version(request: HonoRequest) {
       return opts.version?.(request) ?? super.version(request)
+    }
+
+    public urlResolver() {
+      return opts.urlResolver ?? super.urlResolver()
     }
 
     public share(request: HonoRequest) {

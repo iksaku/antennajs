@@ -98,6 +98,19 @@ for (const [format, load] of [
     assert.equal(await response.text(), '<title>Home</title><main>Rendered</main>')
   })
 
+  test(`${format}: each page uses the URL resolver selected at render time`, async () => {
+    const inertia = new Core()
+    const request = new Request('https://internal.test/orders/?tag=a%2Fb&tag=c+d#local', { headers })
+    inertia.resolveUrlUsing((current) => {
+      assert.equal(current, request)
+      return '/store/orders?tag=all#recent'
+    })
+    const custom = inertia.render(request, 'Orders')
+    inertia.resolveUrlUsing()
+    assert.equal((await (await custom).json()).url, '/store/orders?tag=all#recent')
+    assert.equal((await (await inertia.render(request, 'Orders')).json()).url, '/orders/?tag=a%2Fb&tag=c+d')
+  })
+
   test(`${format}: class providers compose with existing page props`, async () => {
     class Rows {
       #ids = [9, 2]
@@ -173,6 +186,28 @@ for (const [format, load] of [
       const page = await (await app.request('/sales', { headers: { 'X-Inertia': 'true' } })).json()
       assert.equal(page.props.message, message)
       assert.deepEqual(JSON.parse(script[2]), page)
+    })
+
+    test(`${format} ${entry}: the middleware customizes the page URL but not the version reload location`, async () => {
+      const app = new Hono().use(
+        createInertiaMiddleware({
+          urlResolver: async (request) => {
+            const { pathname, search } = new URL(request.url)
+            return `/store${pathname}${search}`
+          },
+          version: () => 'test',
+          view: ({ body }) => body,
+        }),
+      )
+      app.get('/orders', (ctx) => ctx.var.Inertia.render('Orders'))
+
+      const url = 'https://internal.test/orders?tag=a%2Fb&tag=c+d'
+      const page = await (await app.request(url, { headers })).json()
+      assert.equal(page.url, '/store/orders?tag=a%2Fb&tag=c+d')
+
+      const reload = await app.request(url, { headers: { ...headers, 'X-Inertia-Version': 'old' } })
+      assert.equal(reload.status, 409)
+      assert.equal(reload.headers.get('X-Inertia-Location'), url)
     })
 
     test(`${format} ${entry}: only real asset version mismatches force a reload`, async () => {

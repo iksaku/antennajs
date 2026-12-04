@@ -9,6 +9,7 @@ import type {
   InertiaPrimitive,
   InertiaSharedProps,
   InertiaSSR,
+  InertiaUrlResolver,
   InertiaVersion,
   InertiaView,
   MaybeResolvable,
@@ -20,6 +21,7 @@ const CLEAR_HISTORY = 'clear_history'
 
 export class Inertia {
   protected _version: InertiaVersion = null
+  protected _urlResolver?: InertiaUrlResolver
   protected _sharedProps: InertiaSharedProps = {}
   protected _view: InertiaView | undefined = undefined
   protected _useScriptElementForInitialPage = false
@@ -71,6 +73,10 @@ export class Inertia {
 
   public getVersion(): Promisable<string | null> {
     return value(this._version)
+  }
+
+  public resolveUrlUsing(urlResolver?: InertiaUrlResolver): void {
+    this._urlResolver = urlResolver
   }
 
   public get session(): Session | undefined {
@@ -160,6 +166,7 @@ export class Inertia {
       this._encryptHistory,
       this,
       this._useScriptElementForInitialPage,
+      this._urlResolver,
     )
   }
 

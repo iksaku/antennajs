@@ -124,6 +124,24 @@ createInertiaMiddleware({
 > 
 > If you have configured server-side rendering, you must also give it the same `id`.
 
+### Customizing the page URL
+
+By default, Inertia uses the request path and query string for `page.url`. If your
+app is mounted behind a proxy that strips `/shop`, add it back for the client:
+
+```ts
+createInertiaMiddleware({
+  urlResolver(request) {
+    const { pathname, search } = new URL(request.url)
+    return `/shop${pathname}${search}`
+  },
+  view: ({ body }) => body,
+})
+```
+
+The callback receives the native `Request` (`ctx.req.raw`) and can be async. In
+class-based middleware, override `urlResolver()` to return the callback.
+
 ### Asset versioning
 
 To enable automatic asset refreshing, you need to tell Inertia the current version of your

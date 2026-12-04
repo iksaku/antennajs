@@ -13,6 +13,7 @@ import type {
   InertiaRenderProps,
   InertiaSharedProps,
   InertiaSSR,
+  InertiaUrlResolver,
   InertiaView,
   ProvidesInertiaProperties,
 } from './types'
@@ -23,7 +24,6 @@ import {
   objectPartition,
   providesInertiaProperties,
   providesInertiaScrollMetadata,
-  value,
 } from './util'
 
 export type ThenableInertiaResponse = PromiseLike<Response> & Omit<InertiaResponse, 'then'>
@@ -52,6 +52,7 @@ export class InertiaResponse implements PromiseLike<Response> {
     protected _encryptHistory = false,
     private readonly inertia?: Inertia,
     protected readonly _useScriptElementForInitialPage = false,
+    protected readonly _urlResolver?: InertiaUrlResolver,
   ) {}
 
   public flash(key: string | Record<string, unknown>, value: unknown = null): ThenableInertiaResponse {
@@ -123,11 +124,7 @@ export class InertiaResponse implements PromiseLike<Response> {
       ...{
         component: this._component,
         props: props,
-        url: value(() => {
-          const url = new URL(this.request.url)
-
-          return `${url.pathname}${url.search}`
-        }) as string,
+        url: await this.getUrl(),
         version: await this._version,
         clearHistory: this._clearHistory,
         encryptHistory: this._encryptHistory,
@@ -179,6 +176,12 @@ export class InertiaResponse implements PromiseLike<Response> {
         'Content-Type': 'text/html; charset=UTF-8',
       },
     })
+  }
+
+  protected getUrl(): Promisable<string> {
+    if (this._urlResolver) return this._urlResolver(this.request)
+    const { pathname, search } = new URL(this.request.url)
+    return pathname + search
   }
 
   protected renderRootElement(page: InertiaPageResponse): string {

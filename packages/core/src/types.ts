@@ -10,6 +10,7 @@ export type InertiaPropsContainer<T = unknown> = Record<string, T> | T[]
 export type InertiaSharedProps<T = unknown> = Record<string, T>
 
 export type InertiaVersion = MaybeResolvable<string | null>
+export type InertiaUrlResolver = (request: Request) => Promisable<string>
 
 export type InertiaRenderProps = {
   request: Request

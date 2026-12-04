@@ -11,6 +11,21 @@ writen completely in JavaScript.
 - 📝 Server-side Rendering without running extra processes.
 - 🛠️ Customizable middleware logic.
 
+## Customizing the page URL
+
+By default, `page.url` is the request path and query string. If a reverse proxy
+strips a public path prefix, use `resolveUrlUsing()` before rendering to put it back:
+
+```ts
+inertia.resolveUrlUsing((request) => {
+  const { pathname, search } = new URL(request.url)
+  return `/shop${pathname}${search}`
+})
+```
+
+The callback receives the native `Request` and can be async. Call
+`inertia.resolveUrlUsing()` without a callback to restore the default.
+
 ## Sessions
 
 You can pass the visitor's session to `new Inertia('app', session)`. The optional
