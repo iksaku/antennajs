@@ -151,11 +151,10 @@ createInertiaMiddleware({
 
 ### Sessions
 
-To enable `ctx.var.Inertia.clearHistory()`, supply the visitor's store through the
-middleware's `session` option, or override `session(ctx)` in class-based middleware.
-The callback runs once per request and returns an `InertiaSession` (synchronous
-`get`, `set`, and `unset`), or `undefined` for no store. Inertia never looks up a
-session in the Hono context on its own.
+To use `clearHistory()`, `withErrors()`, or `flash()`, pass the visitor's store
+through the middleware's `session` option (or override `session(ctx)` in class-based
+middleware). Return an `InertiaSession` with synchronous `get`, `set`, and `unset`
+methods, or `undefined` if the request has no session.
 
 ```ts
 createInertiaMiddleware({
@@ -164,9 +163,8 @@ createInertiaMiddleware({
 })
 ```
 
-Register your session middleware before Inertia. Load the visitor's session before
-`await next()` and commit it afterwards, including on redirects, so both writes
-and expired flash data are persisted.
+Register your session middleware before Inertia. Load the session before
+`await next()` and save it afterwards, including when the handler redirects.
 
 ### Validation errors
 
@@ -260,6 +258,21 @@ app.use('*', createInertiaMiddleware({ ... }), (ctx) => {
   })
 })
 ```
+
+Use `shareOnce` for shared data that changes infrequently. For example, an
+Inertia v2.2.20+ client can reuse the same country list across pages:
+
+```ts
+createInertiaMiddleware({
+  view, // Your existing root view
+  shareOnce: () => ({
+    countries: () => loadCountries(),
+  }),
+})
+```
+
+To share it from a route handler instead, call
+`ctx.var.Inertia.shareOnce('countries', () => loadCountries())` before `render()`.
 
 ### Customizing your root view
 

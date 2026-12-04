@@ -18,20 +18,31 @@ session implements `InertiaSession` from `@antennajs/core`: synchronous `get(key
 `set(key, value)`, and `unset(key)` methods. Providing a session enables
 `inertia.clearHistory()` across redirects.
 
-`inertia.session.flash(key, value)` stores a value for the rest of this request
-and the next; `get` does not consume it. Hono ages flashed keys at request end.
-Other adapters should call `session.ageFlashData()` after handling each request,
-before the app commits its store. On an asset-version conflict, call
-`session.reflash()` first to keep the values for the reload. These methods act
-only on Antenna's flashed keys; `inertia._flash` is reserved for their names.
-Store JSON-compatible values, or encode/decode them in a string-only store's adapter.
+If your store only accepts strings, encode values in `set` and decode them in `get`.
+With a session and an Inertia v2.3.3+ client, use `inertia.flash('notice', 'Saved')`
+to send a [one-time message](https://inertiajs.com/docs/v2/data-props/flash-data).
+Read it from `page.flash.notice` in your component.
 
-For [one-time page data](https://inertiajs.com/docs/v2/data-props/flash-data)
-on v2.3.3+ clients, use `inertia.flash('notice', 'Saved')` or chain `.flash()`
-onto `render()`. It requires a session and writes `page.flash`, not `page.props`.
-The data expires at the end of this request. On a redirect, adapters should
-renew just the nonempty `inertia.getFlashed()` map with
-`session.flash('flash_data', map)` before aging the session. Hono does this automatically.
+## Once props
+
+Use a [once prop](https://inertiajs.com/docs/v2/data-props/once-props) for data that
+changes infrequently. With an Inertia v2.2.20+ client, `loadCountries()` runs on
+the first visit. The browser reuses the list when navigating between pages that
+declare the same top-level prop:
+
+```ts
+return inertia.render(request, 'Checkout', {
+  countries: Inertia.once(() => loadCountries()),
+})
+```
+
+Use `inertia.shareOnce('countries', () => loadCountries())` to share the list across
+pages. A partial reload that requests `countries` fetches it again.
+
+- `.until(3600)` remembers the value for an hour; you can also pass a `Date`.
+- `.fresh()` forces a new value even when the browser has one.
+- `.as('country-list')` lets different prop names reuse the same value.
+- Optional, deferred, and merge props also support `.once()`.
 
 ## Available Adapters
 

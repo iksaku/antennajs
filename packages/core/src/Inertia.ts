@@ -1,7 +1,7 @@
 import { get, set } from 'es-toolkit/compat'
 import type { Promisable } from 'type-fest'
 import { InertiaResponse, type ThenableInertiaResponse } from './InertiaResponse'
-import { AlwaysProp, DeferProp, LazyProp, MergeProp, OptionalProp, ScrollProp } from './props'
+import { AlwaysProp, DeferProp, LazyProp, MergeProp, OnceProp, OptionalProp, ScrollProp } from './props'
 import { type InertiaSession, Session } from './Session'
 import type { BaseScrollMetadata } from './scroll'
 import { Header } from './support'
@@ -44,6 +44,12 @@ export class Inertia {
         ...Object.fromEntries(Object.entries(key)),
       }
     }
+  }
+
+  public shareOnce<T extends InertiaPrimitive>(key: string, callback: Resolvable<T> | OnceProp<T>): OnceProp<T> {
+    const prop = callback instanceof OnceProp ? callback : Inertia.once(callback)
+    this.share(key, prop)
+    return prop
   }
 
   public getShared(key: string = null, _default: unknown = undefined): unknown {
@@ -99,6 +105,10 @@ export class Inertia {
 
   public static lazy<TValue extends InertiaPrimitive>(callback: Resolvable<TValue>): LazyProp<TValue> {
     return new LazyProp(callback)
+  }
+
+  public static once<TValue extends InertiaPrimitive>(callback: Resolvable<TValue>): OnceProp<TValue> {
+    return new OnceProp(callback)
   }
 
   public static optional<TValue extends InertiaPrimitive>(callback: Resolvable<TValue>): OptionalProp<TValue> {

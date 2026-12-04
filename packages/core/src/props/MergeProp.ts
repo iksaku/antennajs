@@ -1,7 +1,7 @@
 import type { Promisable } from 'type-fest'
 import type { InertiaPrimitive, MaybeResolvable } from '../types'
 import { value } from '../util'
-import { MergeableProp } from './MergeableProp'
+import { OnceableMergeableProp } from './OnceProp'
 
 /**
  * Inertia overwrites props with the same name when reloading a page.
@@ -13,7 +13,7 @@ import { MergeableProp } from './MergeableProp'
  *
  * @see {@link https://inertiajs.com/partial-reloads#lazy-data-evaluation}
  */
-export class MergeProp<TValue extends InertiaPrimitive> extends MergeableProp {
+export class MergeProp<TValue extends InertiaPrimitive> extends OnceableMergeableProp {
   public constructor(protected value: MaybeResolvable<TValue>) {
     super()
     this._merge = true

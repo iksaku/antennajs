@@ -50,6 +50,10 @@ export abstract class Middleware {
     return {}
   }
 
+  public shareOnce(_request: HonoRequest): InertiaSharedProps<Parameters<Inertia['shareOnce']>[1]> {
+    return {}
+  }
+
   public abstract view(props: InertiaRenderProps): ReturnType<InertiaView>
 
   public ssr(): InertiaSSR | undefined {
@@ -66,6 +70,7 @@ export abstract class Middleware {
         Inertia.always(() => this.resolveValidationErrors(ctx)),
       )
       inertia.share(this.share(request))
+      for (const [key, value] of Object.entries(this.shareOnce(request))) inertia.shareOnce(key, value)
       inertia.setView(this.view.bind(this))
       inertia.setSSR(this.ssr())
 
@@ -137,6 +142,7 @@ export type InertiaMiddlewareOpts = {
   withAllErrors?: boolean
   version?: (request: HonoRequest) => string | null
   share?: (request: HonoRequest) => InertiaSharedProps
+  shareOnce?: Middleware['shareOnce']
   view: InertiaView
   ssr?: InertiaSSR
   onEmptyResponse?: (request: HonoRequest, response: Response) => Response
@@ -163,6 +169,10 @@ export function createMiddlewareFrom(base: typeof Middleware, opts: InertiaMiddl
 
     public share(request: HonoRequest) {
       return opts.share?.(request) ?? super.share(request)
+    }
+
+    public shareOnce(request: HonoRequest) {
+      return opts.shareOnce?.(request) ?? super.shareOnce(request)
     }
 
     public view(...args: Parameters<InertiaView>): ReturnType<InertiaView> {

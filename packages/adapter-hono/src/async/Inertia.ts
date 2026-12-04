@@ -7,6 +7,7 @@ import type {
   LazyProp,
   MaybeResolvable,
   MergeProp,
+  OnceProp,
   OptionalProp,
   Resolvable,
   ScrollProp,
@@ -19,6 +20,7 @@ export const InertiaStorage = new AsyncLocalStorage<BaseInertia>()
 type InertiaProxy = BaseInertia & {
   // Fixes static methods typing with Proxy
   lazy<TValue extends InertiaPrimitive>(callback: Resolvable<TValue>): LazyProp<TValue>
+  once<TValue extends InertiaPrimitive>(callback: Resolvable<TValue>): OnceProp<TValue>
   optional<TValue extends InertiaPrimitive>(callback: Resolvable<TValue>): OptionalProp<TValue>
   defer<TValue extends InertiaPrimitive>(callback: Resolvable<TValue>, group?: string): DeferProp<TValue>
   merge<TValue extends InertiaPrimitive>(value: MaybeResolvable<TValue>): MergeProp<TValue>

@@ -284,6 +284,92 @@ for (const [format, load] of [
     const app = new Hono()
     const current = (ctx) => (entry.endsWith('/async') ? Inertia : ctx.var.Inertia)
 
+    test(`${format} ${entry}: once props skip work across pages but remain refreshable`, async () => {
+      const pages = new Hono()
+      let reads = 0
+      const expiry = new Date('2040-06-01T12:00:00Z')
+      pages.use(
+        '*',
+        createInertiaMiddleware({
+          share: () => ({ site: 'Antenna' }),
+          shareOnce: () => ({ zone: () => 'UTC', language: Core.once(() => 'en').as('locale') }),
+          view: ({ body }) => body,
+        }),
+      )
+      pages.get('/:name', (ctx) => {
+        const name = ctx.req.param('name')
+        current(ctx)
+          .shareOnce(name, () => ++reads)
+          .as('catalog')
+          .until(expiry)
+          .fresh(ctx.req.query('fresh') === '1')
+        return current(ctx).render(name)
+      })
+      const visit = { 'X-Inertia': 'true' }
+      const first = await (await pages.request('/plans', { headers: visit })).json()
+      assert.deepEqual(first.props, { errors: {}, site: 'Antenna', zone: 'UTC', language: 'en', plans: 1 })
+      assert.deepEqual(first.onceProps, {
+        zone: { prop: 'zone', expiresAt: null },
+        locale: { prop: 'language', expiresAt: null },
+        catalog: { prop: 'plans', expiresAt: expiry.getTime() },
+      })
+      const known = { ...visit, 'X-Inertia-Except-Once-Props': 'zone,locale,catalog' }
+      const second = await (await pages.request('/pricing', { headers: known })).json()
+      assert.deepEqual(second.props, { errors: {}, site: 'Antenna' })
+      assert.deepEqual(second.onceProps.catalog, { prop: 'pricing', expiresAt: expiry.getTime() })
+      assert.equal(reads, 1)
+      const fresh = await (await pages.request('/pricing?fresh=1', { headers: known })).json()
+      assert.deepEqual(fresh.props, { errors: {}, site: 'Antenna', pricing: 2 })
+      const reload = await pages.request('/pricing', {
+        headers: { ...known, 'X-Inertia-Partial-Component': 'pricing', 'X-Inertia-Partial-Data': 'pricing' },
+      })
+      const partial = await reload.json()
+      assert.deepEqual(partial.props, { errors: {}, pricing: 3 })
+      assert.deepEqual(partial.onceProps, { catalog: second.onceProps.catalog })
+      const html = await pages.request('/plans', { headers: { 'X-Inertia-Except-Once-Props': 'catalog' } })
+      assert.match(await html.text(), /&quot;plans&quot;:4/)
+    })
+
+    test(`${format} ${entry}: once composes with optional, deferred and merge props`, async () => {
+      const pages = new Hono()
+      pages.use('*', createInertiaMiddleware({ view: ({ body }) => body }))
+      pages.get('/', (ctx) =>
+        current(ctx)
+          .render('Feed', {
+            choices: Inertia.optional(() => ['a']).once(),
+            items: Inertia.merge(() => [3]).once(),
+            stats: Inertia.defer(() => 7, 'slow')
+              .once()
+              .as('metrics'),
+            regular: Inertia.once(() => 9).once(false),
+          })
+          .with({ toInertiaProperties: () => ({ labels: Inertia.once(() => ['new']) }) }),
+      )
+      const visit = { 'X-Inertia': 'true' }
+      const first = await (await pages.request('/', { headers: visit })).json()
+      assert.deepEqual(first.props, { errors: {}, items: [3], regular: 9, labels: ['new'] })
+      assert.deepEqual(first.mergeProps, ['items'])
+      assert.deepEqual(first.deferredProps, { slow: ['stats'] })
+      assert.deepEqual(Object.keys(first.onceProps).sort(), ['choices', 'items', 'labels', 'metrics'])
+      const known = { ...visit, 'X-Inertia-Except-Once-Props': 'metrics,items,labels,regular' }
+      const cached = await (await pages.request('/', { headers: known })).json()
+      assert.deepEqual(cached.props, { errors: {}, regular: 9 })
+      assert.equal(cached.deferredProps, undefined)
+      assert.deepEqual(cached.onceProps, first.onceProps)
+      const reload = await pages.request('/', {
+        headers: {
+          ...known,
+          'X-Inertia-Partial-Component': 'Feed',
+          'X-Inertia-Partial-Data': 'choices,stats,items',
+          'X-Inertia-Partial-Except': 'items',
+        },
+      })
+      const partial = await reload.json()
+      assert.deepEqual(partial.props, { errors: {}, choices: ['a'], stats: 7 })
+      assert.deepEqual(partial.onceProps, { choices: first.onceProps.choices, metrics: first.onceProps.metrics })
+      assert.equal(partial.mergeProps, undefined)
+    })
+
     app.use(
       '*',
       createInertiaMiddleware({ session: () => new Session(), version: () => 'test', view: ({ body }) => body }),

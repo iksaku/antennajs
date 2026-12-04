@@ -4,7 +4,7 @@ import { encode } from 'html-entities'
 import type { Arrayable, Promisable } from 'type-fest'
 import { PropertyContext, RenderContext } from './context'
 import type { Inertia } from './Inertia'
-import { AlwaysProp, BaseProp, DeferProp, MergeableProp, ScrollProp } from './props'
+import { AlwaysProp, BaseProp, DeferProp, MergeableProp, resolvesOnce, ScrollProp } from './props'
 import { Header } from './support'
 import type {
   InertiaPageResponse,
@@ -112,7 +112,8 @@ export class InertiaResponse implements PromiseLike<Response> {
   }
 
   protected async toResponse(): Promise<Response> {
-    const props = await this.resolveProperties(this._props)
+    this._props = await this.resolveInertiaPropsProviders(this._props)
+    const props = await this.resolveProperties({ ...this._props })
 
     const page: InertiaPageResponse = {
       ...{
@@ -129,6 +130,7 @@ export class InertiaResponse implements PromiseLike<Response> {
       },
       ...this.resolveMergeProps(),
       ...this.resolveDeferredProps(),
+      ...this.resolveOnceProps(),
       ...this.resolveCacheDirections(),
       ...(await this.resolveScrollProps()),
     }
@@ -176,8 +178,8 @@ export class InertiaResponse implements PromiseLike<Response> {
    * Resolve the properties for the response.
    */
   protected async resolveProperties(props: InertiaSharedProps): Promise<InertiaSharedProps> {
-    props = await this.resolveInertiaPropsProviders(props)
     props = this.resolvePartialProperties(props)
+    if (this.request.headers.get(Header.INERTIA) && !this.isPartial()) props = this.excludeRememberedOnce(props)
     props = await this.resolveArrayableProperties(props)
     props = this.resolveAlways(props)
     props = await this.resolvePropertyInstances(props)
@@ -208,8 +210,8 @@ export class InertiaResponse implements PromiseLike<Response> {
       return pickBy(props, (value) => !(value instanceof BaseProp && value.ignoreFirstLoad))
     }
 
-    const only = (this.request.headers.get(Header.PARTIAL_ONLY) ?? '').split(',').filter(Boolean)
-    const except = (this.request.headers.get(Header.PARTIAL_EXCEPT) ?? '').split(',').filter(Boolean)
+    const only = this.getOnlyProps()
+    const except = this.getExceptProps()
 
     if (only.length) {
       // Filter properties even if in dot-notation.
@@ -263,17 +265,13 @@ export class InertiaResponse implements PromiseLike<Response> {
   }
 
   protected resolveOnly(props: InertiaSharedProps): InertiaSharedProps {
-    const only = (this.request.headers.get(Header.PARTIAL_ONLY) ?? '').split(',').filter(Boolean)
-
     // Filter properties even if in dot-notation.
-    return pickDeep(props, only)
+    return pickDeep(props, this.getOnlyProps())
   }
 
   protected resolveExcept(props: InertiaSharedProps): InertiaSharedProps {
-    const except = (this.request.headers.get(Header.PARTIAL_EXCEPT) ?? '').split(',').filter(Boolean)
-
     // Omit properties even if in dot-notation.
-    return omitDeep(props, except)
+    return omitDeep(props, this.getExceptProps())
   }
 
   protected resolveAlways(props: InertiaSharedProps): InertiaSharedProps {
@@ -338,28 +336,57 @@ export class InertiaResponse implements PromiseLike<Response> {
     }
   }
 
+  protected parsePropsFromHeader(header: string): string[] {
+    return this.request.headers.get(header)?.split(',').filter(Boolean) ?? []
+  }
+
+  protected getOnlyProps(): string[] {
+    return this.parsePropsFromHeader(Header.PARTIAL_ONLY)
+  }
+
+  protected getExceptProps(): string[] {
+    return this.parsePropsFromHeader(Header.PARTIAL_EXCEPT)
+  }
+
   /**
    * Get the props that should be reset based on the request headers.
    */
   protected getResetProps(): string[] {
-    return (this.request.headers.get(Header.RESET) ?? '').split(',').filter(Boolean)
+    return this.parsePropsFromHeader(Header.RESET)
+  }
+
+  protected getExceptOnceProps(): string[] {
+    return this.parsePropsFromHeader(Header.EXCEPT_ONCE_PROPS)
   }
 
   /**
    * Get the props that should be considered for merging based on the request headers.
    */
   protected getMergePropsForRequest(rejectResetProps = true): InertiaSharedProps<MergeableProp> {
-    const resetProps = rejectResetProps ? this.getResetProps() : []
-    const onlyProps = (this.request.headers.get(Header.PARTIAL_ONLY) ?? '').split(',').filter(Boolean)
-    const exceptProps = (this.request.headers.get(Header.PARTIAL_EXCEPT) ?? '').split(',').filter(Boolean)
+    const only = this.getOnlyProps()
+    let props = pickBy(
+      this._props,
+      (prop) => prop instanceof MergeableProp && prop.shouldMerge(),
+    ) as InertiaSharedProps<MergeableProp>
+    if (rejectResetProps) props = omit(props, this.getResetProps())
+    if (only.length) props = pick(props, only)
+    return omit(props, this.getExceptProps())
+  }
 
-    let props = pickBy(this._props, (prop) => prop instanceof MergeableProp) as InertiaSharedProps<MergeableProp>
-    props = pickBy(props, (prop) => prop.shouldMerge())
-    props = omit(props, resetProps)
-    props = onlyProps.length === 0 ? props : pick(props, onlyProps)
-    props = omit(props, exceptProps)
+  private excludeRememberedOnce<T>(props: InertiaSharedProps<T>): InertiaSharedProps<T> {
+    const keys = this.getExceptOnceProps()
+    if (!keys.length) return props
+    const remembered = new Set(keys)
+    return omitBy(props, (prop, key) => resolvesOnce(prop) && !prop.forceRefresh && remembered.has(prop.onceKey ?? key))
+  }
 
-    return props
+  protected resolveOnceProps(): Pick<InertiaPageResponse, 'onceProps'> {
+    const only = this.getOnlyProps()
+    const props = only.length ? pick(this._props, only) : this._props
+    const entries = Object.entries(omit(props, this.getExceptProps())).flatMap(([key, prop]) =>
+      resolvesOnce(prop) ? [[prop.onceKey ?? key, { prop: key, expiresAt: prop.expiresAt() }] as const] : [],
+    )
+    return entries.length ? { onceProps: Object.fromEntries(entries) } : {}
   }
 
   /**
@@ -436,7 +463,9 @@ export class InertiaResponse implements PromiseLike<Response> {
     const deferredProps = mapValues(
       objectGroupBy(
         // Only keep Defer props
-        pickBy(this._props, (prop) => prop instanceof DeferProp) as InertiaSharedProps<DeferProp<InertiaPrimitive>>,
+        this.excludeRememberedOnce(pickBy(this._props, (prop) => prop instanceof DeferProp)) as InertiaSharedProps<
+          DeferProp<InertiaPrimitive>
+        >,
         // And make groups
         (prop) => prop.group(),
       ),

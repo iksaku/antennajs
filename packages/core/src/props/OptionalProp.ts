@@ -1,6 +1,6 @@
 import type { Promisable } from 'type-fest'
 import type { InertiaPrimitive, Resolvable } from '../types'
-import { BaseProp } from './BaseProp'
+import { OnceableProp } from './OnceProp'
 
 /**
  * NEVER included on standard visits
@@ -9,7 +9,7 @@ import { BaseProp } from './BaseProp'
  *
  * @see {@link https://inertiajs.com/partial-reloads#lazy-data-evaluation}
  */
-export class OptionalProp<TValue extends InertiaPrimitive> extends BaseProp {
+export class OptionalProp<TValue extends InertiaPrimitive> extends OnceableProp {
   public constructor(protected callback: Resolvable<TValue>) {
     super()
     this.ignoreFirstLoad = true
