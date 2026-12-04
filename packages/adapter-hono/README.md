@@ -151,11 +151,54 @@ createInertiaMiddleware({
 
 ### Sessions
 
-You can provide the visitor's session with `ctx.set('session', session)` before
-the Inertia middleware runs. Use the `InertiaSession` interface exported by
-`@antennajs/adapter-hono`: synchronous `get(key)`, `set(key, value)`, and
-`unset(key)` methods. Providing a session enables `ctx.var.Inertia.clearHistory()`.
-Your session middleware must save changes on redirects so the next request can read them.
+To enable `ctx.var.Inertia.clearHistory()`, supply the visitor's store through the
+middleware's `session` option, or override `session(ctx)` in class-based middleware.
+The callback runs once per request and returns an `InertiaSession` (synchronous
+`get`, `set`, and `unset`), or `undefined` for no store. Inertia never looks up a
+session in the Hono context on its own.
+
+```ts
+createInertiaMiddleware({
+  session: (ctx) => sessionForRequest(ctx.req.raw), // Your application's lookup
+  view: ({ body }) => body,
+})
+```
+
+Register your session middleware before Inertia. Load the visitor's session before
+`await next()` and commit it afterwards, including on redirects, so both writes
+and expired flash data are persisted.
+
+### Validation errors
+
+When validation fails, flash the errors to the visitor's [session](#sessions)
+before redirecting. The form's GET handler only needs to render the page:
+
+```ts
+// POST handler, on validation failure:
+ctx.var.Inertia.withErrors({ email: ['Email is required.'] })
+return ctx.redirect('/profile/edit', 303)
+```
+
+```ts
+// GET handler:
+return ctx.var.Inertia.render('Profile/Edit')
+```
+
+`withErrors(messages, name = 'default')` replaces that named bag and leaves the
+others intact. The middleware shares `page.props.errors` on full and partial
+visits. Flashed errors can be read repeatedly during the next request through
+the middleware. They expire when it ends, even if it redirects again. An asset
+version conflict (409) preserves them for the browser's full reload.
+
+When a `default` bag is present, only that bag is returned: the example produces
+`errors.email`, or `errors.profile.email` if the visit sends
+`X-Inertia-Error-Bag: profile`. Without a `default` bag, named bags keep their
+names. Each field accepts a string or a list of messages. The first message is
+returned unless you set `withAllErrors: true`, which returns an array per field.
+
+For a direct render, `ctx.set('inertiaErrors', bags)` supplies bags for that
+request only, overriding any session bags without modifying them. This works
+without a session; `withErrors()` requires one. With neither source, `errors` is `{}`.
 
 ### Sharing data
 

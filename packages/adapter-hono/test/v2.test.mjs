@@ -42,6 +42,28 @@ for (const [format, load] of [
     assert.equal(store.get('notice'), 'app notice')
   })
 
+  test(`${format}: renewing one flash key does not extend another`, () => {
+    const values = new Map()
+    const store = { get: (k) => values.get(k) ?? null, set: (k, v) => values.set(k, v), unset: (k) => values.delete(k) }
+    const post = new ScopedSession(store)
+    post.set('user', 7)
+    post.flash('errors', 'first')
+    post.flash('notice', 'before redirect')
+    post.ageFlashData()
+
+    const next = new ScopedSession(store)
+    next.flash('errors', 'replacement')
+    assert.equal(next.get('notice'), 'before redirect')
+    next.ageFlashData()
+
+    const last = new ScopedSession(store)
+    assert.equal(last.get('notice'), null)
+    assert.equal(last.get('errors'), 'replacement')
+    last.ageFlashData()
+    assert.equal(last.get('errors'), null)
+    assert.equal(last.get('user'), 7)
+  })
+
   test(`${format}: core forwards history settings`, async () => {
     assert.throws(() => new Core().clearHistory(), {
       message: 'clearHistory() requires passing an InertiaSession to Inertia.',
@@ -98,25 +120,26 @@ for (const [format, load] of [
       const sessions = { alice: new Session(), bob: new Session() }
       const instance = (ctx) => (entry.endsWith('/async') ? Inertia : ctx.var.Inertia)
       app.use('*', (ctx, next) => {
-        ctx.set('session', sessions[ctx.req.header('test-user')])
+        ctx.set('visitorStore', sessions[ctx.req.header('test-user')])
         return next()
       })
       app.use(
         '*',
         createInertiaMiddleware({
+          session: (ctx) => ctx.var.visitorStore,
           version: () => 'test',
           view: ({ body }) => body,
         }),
       )
       app.post('/logout', (ctx) => {
         instance(ctx).clearHistory()
-        if (ctx.req.query('flush')) ctx.var.session.clear()
+        if (ctx.req.query('flush')) ctx.var.visitorStore.clear()
         return ctx.redirect('/continue', 303)
       })
       app.get('/continue', (ctx) => ctx.redirect('/page'))
       app.get('/page', (ctx) => instance(ctx).render('Page'))
       app.post('/replace-store', (ctx) => {
-        ctx.set('session', sessions.bob)
+        ctx.set('visitorStore', sessions.bob)
         instance(ctx).clearHistory()
         return ctx.redirect('/page', 303)
       })
@@ -147,25 +170,144 @@ for (const [format, load] of [
       assert.equal((await bob.json()).clearHistory, false)
     })
 
+    test(`${format} ${entry}: flashed bags reach only the next request in the same session`, async () => {
+      const app = new Hono()
+      const sessions = new Map()
+      app.use('*', async (ctx, next) => {
+        const visitor = ctx.req.header('Cookie')
+        const store = new Session(JSON.parse(sessions.get(visitor) ?? '[]'))
+        ctx.set('visitorStore', store)
+        await next()
+        sessions.set(visitor, JSON.stringify([...store]))
+      })
+      app.use(
+        '*',
+        createInertiaMiddleware({
+          session: (ctx) => ctx.var.visitorStore,
+          view: ({ body }) => body,
+          share: () => ({ title: 'Edit' }),
+        }),
+      )
+      app.post('/form', (ctx) => {
+        const inertia = entry.endsWith('/async') ? Inertia : ctx.var.Inertia
+        inertia.withErrors({ email: 'Invalid' }, 'other')
+        inertia.withErrors({ 'items.0.name': ['Required', 'Too short'] })
+        return ctx.redirect('/form', 303)
+      })
+      app.get('/form', (ctx) => {
+        // Reading the flashed bags here must not consume them before render.
+        ctx.var.Inertia.session.get('errors')
+        return ctx.var.Inertia.render('Form')
+      })
+      app.get('/hop', (ctx) => ctx.redirect('/form'))
+      const visit = { 'X-Inertia': 'true', Cookie: 'visitor=alice' }
+      const redirect = await app.request('/form', { method: 'POST', headers: visit })
+      assert.equal(redirect.status, 303)
+      const form = redirect.headers.get('Location')
+      const partial = { ...visit, 'X-Inertia-Partial-Component': 'Form', 'X-Inertia-Partial-Data': 'title' }
+      const other = await app.request(form, { headers: { ...partial, Cookie: 'visitor=bob' } })
+      assert.deepEqual((await other.json()).props.errors, {})
+      const scoped = await app.request(form, { headers: { ...partial, 'X-Inertia-Error-Bag': 'profile' } })
+      assert.deepEqual((await scoped.json()).props, {
+        title: 'Edit',
+        errors: { profile: { 'items.0.name': 'Required' } },
+      })
+      assert.deepEqual((await (await app.request(form, { headers: partial })).json()).props.errors, {})
+      await app.request('/form', { method: 'POST', headers: visit })
+      assert.deepEqual((await (await app.request(form, { headers: visit })).json()).props.errors, {
+        'items.0.name': 'Required',
+      })
+
+      await app.request('/form', { method: 'POST', headers: visit })
+      const hop = await app.request('/hop', { headers: { Cookie: visit.Cookie } })
+      assert.equal(hop.status, 302)
+      assert.deepEqual(
+        (await (await app.request(hop.headers.get('Location'), { headers: visit })).json()).props.errors,
+        {},
+      )
+
+      await app.request('/form', { method: 'POST', headers: visit })
+      const stale = await app.request(form, { headers: { ...visit, 'X-Inertia-Version': 'old' } })
+      assert.equal(stale.status, 409)
+      const reload = await app.request(stale.headers.get('X-Inertia-Location'), { headers: { Cookie: visit.Cookie } })
+      assert.match(await reload.text(), /&quot;items\.0\.name&quot;:&quot;Required&quot;/)
+      assert.deepEqual((await (await app.request(form, { headers: visit })).json()).props.errors, {})
+    })
+
+    test(`${format} ${entry}: replacing a flashed bag renews it without dropping other bags`, async () => {
+      const app = new Hono()
+      const store = new Session([['errors', 'application data']])
+      app.use('*', createInertiaMiddleware({ session: () => store, view: ({ body }) => body }))
+      app.post('/create', (ctx) => {
+        ctx.var.Inertia.session.flash('errors', { profile: { email: 'Invalid' }, billing: { address: 'Missing' } })
+        return ctx.redirect('/form', 303)
+      })
+      app.post('/replace', (ctx) => {
+        ctx.var.Inertia.withErrors({ phone: 'Required' }, 'profile')
+        return ctx.redirect('/form', 303)
+      })
+      app.get('/form', (ctx) => ctx.var.Inertia.render('Form'))
+      const visit = { 'X-Inertia': 'true' }
+      for (const path of ['/create', '/replace'])
+        assert.equal((await app.request(path, { method: 'POST' })).status, 303)
+      assert.deepEqual((await (await app.request('/form', { headers: visit })).json()).props.errors, {
+        profile: { phone: 'Required' },
+        billing: { address: 'Missing' },
+      })
+      assert.deepEqual((await (await app.request('/form', { headers: visit })).json()).props.errors, {})
+      assert.equal(store.get('errors'), 'application data')
+    })
+
+    test(`${format} ${entry}: a sessionless render accepts named bags for just this request`, async () => {
+      const app = new Hono()
+      const bags = { profile: { email: ['Invalid', 'Too long'] }, billing: { email: 'Required' } }
+      app.use('*', createInertiaMiddleware({ view: ({ body }) => body, withAllErrors: true }))
+      app.post('/', (ctx) => {
+        assert.throws(() => ctx.var.Inertia.withErrors({ email: 'Invalid' }), /InertiaSession/)
+        ctx.set('inertiaErrors', bags)
+        const props = ctx.req.query('override') ? { errors: { custom: 'Override' } } : {}
+        return ctx.var.Inertia.render('Form', props)
+      })
+      app.get('/', (ctx) => ctx.var.Inertia.render('Form'))
+      const visit = { 'X-Inertia': 'true', 'X-Inertia-Error-Bag': 'unrelated' }
+      const post = { method: 'POST', headers: visit }
+      assert.deepEqual((await (await app.request('/', post)).json()).props.errors, {
+        profile: { email: ['Invalid', 'Too long'] },
+        billing: { email: ['Required'] },
+      })
+      assert.deepEqual((await (await app.request('/?override=1', post)).json()).props.errors, {
+        custom: 'Override',
+      })
+      assert.deepEqual((await (await app.request('/', { headers: visit })).json()).props.errors, {})
+    })
+
     const app = new Hono()
     const current = (ctx) => (entry.endsWith('/async') ? Inertia : ctx.var.Inertia)
 
-    app.use('/history', (ctx, next) => {
-      ctx.set('session', new Session())
-      return next()
-    })
-    app.use('*', createInertiaMiddleware({ version: () => 'test', view: ({ body }) => body }))
-    test(`${format} ${entry}: a missing session only prevents clearing history`, async () => {
-      app.get('/without-session', (ctx) => {
+    app.use(
+      '*',
+      createInertiaMiddleware({ session: () => new Session(), version: () => 'test', view: ({ body }) => body }),
+    )
+    test(`${format} ${entry}: an app-owned context session is ignored without explicit configuration`, async () => {
+      const stateless = new Hono()
+      stateless.use('*', (ctx, next) => {
+        ctx.set('session', { user: 'alice' })
+        return next()
+      })
+      stateless.use('*', createInertiaMiddleware({ version: () => 'test', view: ({ body }) => body }))
+      stateless.get('/without-session', (ctx) => {
         const inertia = current(ctx)
         assert.equal(inertia.session, undefined)
         assert.throws(() => inertia.clearHistory(), /InertiaSession/)
         inertia.encryptHistory()
         return inertia.render('History')
       })
-      const page = await (await app.request('/without-session', { headers })).json()
+      const response = await stateless.request('/without-session', { headers })
+      assert.equal(response.status, 200)
+      const page = await response.json()
       assert.equal(page.clearHistory, false)
       assert.equal(page.encryptHistory, true)
+      assert.deepEqual(page.props.errors, {})
     })
     app.get('/history', (ctx) => {
       const inertia = current(ctx)

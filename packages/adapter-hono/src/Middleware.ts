@@ -1,15 +1,45 @@
-import type { InertiaRenderProps, InertiaSharedProps, InertiaSSR, InertiaView } from '@antennajs/core'
+import type { InertiaRenderProps, InertiaSession, InertiaSharedProps, InertiaSSR, InertiaView } from '@antennajs/core'
 import { Header } from '@antennajs/core'
 import { filled, tap } from '@antennajs/core/util'
-import type { HonoRequest, Next } from 'hono'
+import type { Context, HonoRequest, Next } from 'hono'
 import { createMiddleware as createHonoMiddleware } from 'hono/factory'
 import type { Promisable } from 'type-fest'
 import { Inertia } from './Inertia'
-import type { InertiaContext, InertiaEnv } from './types'
+import type { ErrorBag, InertiaContext, InertiaEnv } from './types'
 
 export abstract class Middleware {
   public get rootElementId(): string {
     return 'app'
+  }
+
+  public session(_ctx: Context): InertiaSession | undefined {
+    return undefined
+  }
+
+  protected get withAllErrors(): boolean {
+    return false
+  }
+
+  protected resolveValidationErrors(ctx: InertiaContext): ErrorBag | Record<string, ErrorBag> {
+    const bags =
+      ctx.get('inertiaErrors') ?? (ctx.var.Inertia.session?.get('errors') as Record<string, ErrorBag> | undefined)
+    if (!bags) return {}
+
+    const format = (bag: ErrorBag) =>
+      Object.fromEntries(
+        Object.entries(bag).map(([field, value]) => {
+          const messages = typeof value === 'string' ? [value] : value
+          return [field, this.withAllErrors ? messages : messages[0]]
+        }),
+      )
+
+    if (bags.default) {
+      const errors = format(bags.default)
+      const name = ctx.req.header(Header.ERROR_BAG)
+      return name ? { [name]: errors } : errors
+    }
+
+    return Object.fromEntries(Object.entries(bags).map(([name, bag]) => [name, format(bag)]))
   }
 
   public version(_request: HonoRequest): Promisable<string | null> {
@@ -29,8 +59,12 @@ export abstract class Middleware {
   public async handle(ctx: InertiaContext, next: Next): Promise<void> {
     const request = ctx.req
 
-    const inertia = tap(new Inertia(ctx, this.rootElementId), (inertia) => {
+    const inertia = tap(new Inertia(ctx, this.rootElementId, this.session(ctx)), (inertia) => {
       inertia.version(this.version(request))
+      inertia.share(
+        'errors',
+        Inertia.always(() => this.resolveValidationErrors(ctx)),
+      )
       inertia.share(this.share(request))
       inertia.setView(this.view.bind(this))
       inertia.setSSR(this.ssr())
@@ -38,34 +72,37 @@ export abstract class Middleware {
       ctx.set('Inertia', inertia)
     })
 
-    await next()
+    try {
+      await next()
 
-    let response = ctx.res
+      let response = ctx.res
 
-    response.headers.set('Vary', Header.INERTIA)
+      response.headers.set('Vary', Header.INERTIA)
 
-    if (!request.header(Header.INERTIA)) {
-      return
+      if (!request.header(Header.INERTIA)) return
+
+      if (request.method === 'GET' && (request.header(Header.VERSION) ?? '') !== ((await inertia.getVersion()) ?? '')) {
+        response = this.onVersionChange(request, response)
+        if (response.status === 409) inertia.session?.reflash()
+      }
+
+      if (response.status === 200 && (await response.clone().text()).trim() === '') {
+        response = this.onEmptyResponse(request, response)
+      }
+
+      if (response.status === 302 && ['PUT', 'PATCH', 'DELETE'].includes(request.method)) {
+        response = new Response(response.body, {
+          status: 303,
+          headers: response.headers,
+        })
+      }
+
+      // Set to undefined initially to prevent merging response headers
+      ctx.res = undefined
+      ctx.res = response
+    } finally {
+      inertia.session?.ageFlashData()
     }
-
-    if (request.method === 'GET' && (request.header(Header.VERSION) ?? '') !== ((await inertia.getVersion()) ?? '')) {
-      response = this.onVersionChange(request, response)
-    }
-
-    if (response.status === 200 && (await response.clone().text()).trim() === '') {
-      response = this.onEmptyResponse(request, response)
-    }
-
-    if (response.status === 302 && ['PUT', 'PATCH', 'DELETE'].includes(request.method)) {
-      response = new Response(response.body, {
-        status: 303,
-        headers: response.headers,
-      })
-    }
-
-    // Set to undefined initially to prevent merging response headers
-    ctx.res = undefined
-    ctx.res = response
   }
 
   public toMiddleware() {
@@ -90,6 +127,8 @@ export abstract class Middleware {
 
 export type InertiaMiddlewareOpts = {
   rootElementId?: string
+  session?: Middleware['session']
+  withAllErrors?: boolean
   version?: (request: HonoRequest) => string | null
   share?: (request: HonoRequest) => InertiaSharedProps
   view: InertiaView
@@ -102,6 +141,14 @@ export function createMiddlewareFrom(base: typeof Middleware, opts: InertiaMiddl
   const middleware = new (class extends base {
     public get rootElementId(): string {
       return opts.rootElementId ?? super.rootElementId
+    }
+
+    public session(ctx: Context) {
+      return opts.session ? opts.session(ctx) : super.session(ctx)
+    }
+
+    protected get withAllErrors() {
+      return opts.withAllErrors ?? super.withAllErrors
     }
 
     public version(request: HonoRequest) {

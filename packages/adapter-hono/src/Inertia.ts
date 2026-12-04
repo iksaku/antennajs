@@ -1,13 +1,14 @@
-import { Inertia as BaseInertia, type ThenableInertiaResponse } from '@antennajs/core'
+import { Inertia as BaseInertia, type InertiaSession, type ThenableInertiaResponse } from '@antennajs/core'
 import type { HonoRequest } from 'hono'
-import type { InertiaContext } from './types'
+import type { ErrorBag, InertiaContext } from './types'
 
 export class Inertia extends BaseInertia {
   public constructor(
     protected readonly ctx: InertiaContext,
     _rootElementId = 'app',
+    session?: InertiaSession,
   ) {
-    super(_rootElementId, ctx.get('session'))
+    super(_rootElementId, session)
   }
 
   public static from(ctx: InertiaContext): Inertia {
@@ -18,6 +19,12 @@ export class Inertia extends BaseInertia {
     }
 
     return instance
+  }
+
+  public withErrors(messages: ErrorBag, name = 'default'): void {
+    if (!this.session) throw new Error('withErrors() requires passing an InertiaSession to Inertia.')
+    const bags = this.session.get('errors') as Record<string, ErrorBag> | undefined
+    this.session.flash('errors', { ...bags, [name]: messages })
   }
 
   // @ts-ignore
