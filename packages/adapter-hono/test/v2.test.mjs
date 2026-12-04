@@ -299,6 +299,8 @@ for (const [format, load] of [
         const inertia = current(ctx)
         assert.equal(inertia.session, undefined)
         assert.throws(() => inertia.clearHistory(), /InertiaSession/)
+        assert.throws(() => inertia.flash('notice', 'Saved'), /InertiaSession/)
+        assert.deepEqual(inertia.getFlashed(), {})
         inertia.encryptHistory()
         return inertia.render('History')
       })
@@ -309,6 +311,55 @@ for (const [format, load] of [
       assert.equal(page.encryptHistory, true)
       assert.deepEqual(page.props.errors, {})
     })
+
+    test(`${format} ${entry}: a direct render merges flash outside partial props for this request only`, async () => {
+      const pages = new Hono()
+      const store = new Session()
+      pages.use('*', createInertiaMiddleware({ session: () => store, view: ({ body }) => body }))
+      pages.get('/saved', (ctx) =>
+        current(ctx)
+          .flash({ notice: { old: true }, id: 0 })
+          .render('Saved', { flash: 'a regular prop', title: 'Profile' })
+          .flash('notice', { saved: true }),
+      )
+      pages.get('/next', (ctx) => current(ctx).render('Next'))
+
+      const partial = { 'X-Inertia': 'true', 'X-Inertia-Partial-Component': 'Saved', 'X-Inertia-Partial-Data': 'title' }
+      const saved = await pages.request('/saved', { headers: partial })
+      assert.equal(saved.status, 200)
+      const page = await saved.json()
+      assert.deepEqual(page.flash, { notice: { saved: true }, id: 0 })
+      assert.deepEqual(page.props, { errors: {}, title: 'Profile' })
+      assert.equal((await (await pages.request('/next', { headers: partial })).json()).flash, undefined)
+    })
+
+    test(`${format} ${entry}: redirects renew only page flash, and a version reload delivers it once`, async () => {
+      const pages = new Hono()
+      const store = new Session()
+      pages.use('*', createInertiaMiddleware({ session: () => store, version: () => 'test', view: ({ body }) => body }))
+      pages.post('/save', (ctx) => {
+        current(ctx).withErrors({ email: 'Invalid' })
+        current(ctx).flash('notice', 'Saved')
+        return ctx.redirect('/hop', 303)
+      })
+      pages.get('/hop', (ctx) => ctx.redirect('/page', 307))
+      pages.get('/page', (ctx) => current(ctx).render('Page'))
+
+      const saved = await pages.request('/save', { method: 'POST', headers })
+      assert.equal(saved.status, 303)
+      const hop = await pages.request(saved.headers.get('Location')) // A non-Inertia redirect must also renew page flash.
+      assert.equal(hop.status, 307)
+      const stale = await pages.request(hop.headers.get('Location'), {
+        headers: { ...headers, 'X-Inertia-Version': 'old' },
+      })
+      assert.equal(stale.status, 409)
+      const reload = await pages.request(stale.headers.get('X-Inertia-Location'))
+      const html = await reload.text()
+      assert.match(html, /&quot;flash&quot;:\{&quot;notice&quot;:&quot;Saved&quot;\}/)
+      assert.match(html, /&quot;errors&quot;:\{\}/)
+      assert.equal((await (await pages.request('/page', { headers })).json()).flash, undefined)
+    })
+
     app.get('/history', (ctx) => {
       const inertia = current(ctx)
       if (ctx.req.query('clear') === 'true') inertia.clearHistory()

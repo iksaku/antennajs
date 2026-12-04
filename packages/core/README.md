@@ -26,6 +26,13 @@ before the app commits its store. On an asset-version conflict, call
 only on Antenna's flashed keys; `inertia._flash` is reserved for their names.
 Store JSON-compatible values, or encode/decode them in a string-only store's adapter.
 
+For [one-time page data](https://inertiajs.com/docs/v2/data-props/flash-data)
+on v2.3.3+ clients, use `inertia.flash('notice', 'Saved')` or chain `.flash()`
+onto `render()`. It requires a session and writes `page.flash`, not `page.props`.
+The data expires at the end of this request. On a redirect, adapters should
+renew just the nonempty `inertia.getFlashed()` map with
+`session.flash('flash_data', map)` before aging the session. Hono does this automatically.
+
 ## Available Adapters
 
 - [HonoJS](https://github.com/iksaku/antennajs/tree/main/packages/adapter-hono)

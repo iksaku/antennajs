@@ -3,6 +3,7 @@ import { castArray, omit as omitDeep, pick as pickDeep, set } from 'es-toolkit/c
 import { encode } from 'html-entities'
 import type { Arrayable, Promisable } from 'type-fest'
 import { PropertyContext, RenderContext } from './context'
+import type { Inertia } from './Inertia'
 import { AlwaysProp, BaseProp, DeferProp, MergeableProp, ScrollProp } from './props'
 import { Header } from './support'
 import type {
@@ -43,7 +44,14 @@ export class InertiaResponse implements PromiseLike<Response> {
     protected _ssr?: InertiaSSR,
     protected _clearHistory = false,
     protected _encryptHistory = false,
+    private readonly inertia?: Inertia,
   ) {}
+
+  public flash(key: string | Record<string, unknown>, value: unknown = null): ThenableInertiaResponse {
+    if (!this.inertia) throw new Error('Use Inertia.render() to flash data on a response.')
+    this.inertia.flash(key, value)
+    return this
+  }
 
   /**
    * Add additional properties to the page.
@@ -124,6 +132,9 @@ export class InertiaResponse implements PromiseLike<Response> {
       ...this.resolveCacheDirections(),
       ...(await this.resolveScrollProps()),
     }
+
+    const flash = this.inertia?.getFlashed()
+    if (flash && Object.keys(flash).length) page.flash = flash
 
     if (this.request.headers.get(Header.INERTIA)) {
       return new Response(JSON.stringify(page), {

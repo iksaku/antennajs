@@ -46,6 +46,11 @@ export class Session {
     if (!keys.includes(key)) this.set('_flash', [...keys, key])
   }
 
+  public now(key: string, value: unknown): void {
+    this.flash(key, value)
+    this.#expiring.add(key)
+  }
+
   public reflash(): void {
     this.#expiring.clear()
   }

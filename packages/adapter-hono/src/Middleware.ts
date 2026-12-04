@@ -79,6 +79,12 @@ export abstract class Middleware {
 
       response.headers.set('Vary', Header.INERTIA)
 
+      // Match the redirect statuses recognized by Laravel's response, before the Inertia-only checks.
+      if ([201, 301, 302, 303, 307, 308].includes(response.status)) {
+        const flashed = inertia.getFlashed()
+        if (Object.keys(flashed).length) inertia.session?.flash('flash_data', flashed)
+      }
+
       if (!request.header(Header.INERTIA)) return
 
       if (request.method === 'GET' && (request.header(Header.VERSION) ?? '') !== ((await inertia.getVersion()) ?? '')) {

@@ -200,6 +200,21 @@ For a direct render, `ctx.set('inertiaErrors', bags)` supplies bags for that
 request only, overriding any session bags without modifying them. This works
 without a session; `withErrors()` requires one. With neither source, `errors` is `{}`.
 
+### Flash data
+
+With a [session](#sessions), send a one-time notice on `page.flash` (Inertia
+client v2.3.3+). Unlike validation errors, it survives intermediate redirects:
+
+```ts
+ctx.var.Inertia.flash('notice', 'Profile saved')
+return ctx.redirect('/profile', 303)
+```
+
+For a direct render, chain `.flash({ notice: 'Profile saved' })` onto `render('Profile')`
+inside an async route handler.
+Calls merge by key; the last value for a key wins. The page includes flash even
+on a partial reload. After delivery, subsequent requests omit the `flash` field.
+
 ### Sharing data
 
 You can make pieces of data available to Inertia on every request. This is typically done

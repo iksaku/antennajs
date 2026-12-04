@@ -20,8 +20,9 @@ export type InertiaRenderProps = {
 
 export type InertiaView = (props: InertiaRenderProps) => Promisable<string>
 
-export type InertiaPageResponse = Omit<Page, 'props' | 'rememberedState'> & {
+export type InertiaPageResponse = Omit<Page, 'props' | 'rememberedState' | 'flash'> & {
   props: Omit<Page['props'], 'errors'>
+  flash?: Record<string, unknown>
 }
 
 export type InertiaSSR = (page: InertiaPageResponse) => Promise<{ head: string[]; body: string }>

@@ -70,6 +70,16 @@ export class Inertia {
     return this.#session
   }
 
+  public flash(key: string | Record<string, unknown>, value: unknown = null): this {
+    if (!this.#session) throw new Error('flash() requires passing an InertiaSession to Inertia.')
+    this.#session.now('flash_data', { ...this.getFlashed(), ...(typeof key === 'string' ? { [key]: value } : key) })
+    return this
+  }
+
+  public getFlashed(): Record<string, unknown> {
+    return (this.#session?.get('flash_data') ?? {}) as Record<string, unknown>
+  }
+
   public clearHistory(): void {
     if (!this.#session) throw new Error('clearHistory() requires passing an InertiaSession to Inertia.')
     this.#session.set(CLEAR_HISTORY, true)
@@ -133,6 +143,7 @@ export class Inertia {
       this._ssr,
       this.#session?.pull(CLEAR_HISTORY) === true,
       this._encryptHistory,
+      this,
     )
   }
 
