@@ -110,11 +110,8 @@ export class InertiaResponse implements PromiseLike<Response> {
     return this
   }
 
-  // biome-ignore lint/suspicious/noThenProperty: Used to chain method calls and auto-magically convert to a Response.
-  // biome-ignore lint/suspicious/noExplicitAny: Too lazy to write the full type.
-  public async then(resolve: any) {
-    return await resolve(this.toResponse())
-  }
+  // biome-ignore lint/suspicious/noThenProperty: Awaiting the builder renders the response.
+  public then: PromiseLike<Response>['then'] = (resolve, reject) => this.toResponse().then(resolve, reject)
 
   protected async toResponse(): Promise<Response> {
     this._props = await this.resolveInertiaPropsProviders(this._props)

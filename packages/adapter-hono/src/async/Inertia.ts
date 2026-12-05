@@ -31,7 +31,7 @@ type InertiaProxy = BaseInertia & {
     wrapper?: string,
     metadata?: BaseScrollMetadata | ((value: Promisable<TValue>) => BaseScrollMetadata),
   ): ScrollProp<TValue>
-  location(request: Request, url: string | URL): Response
+  location: typeof BaseInertia.location
 }
 
 export const Inertia = new Proxy<InertiaProxy>(

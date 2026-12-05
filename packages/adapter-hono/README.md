@@ -25,9 +25,7 @@ Hono application:
 import { Hono } from 'hono'
 import { createInertiaMiddleware } from '@antennajs/adapter-hono'
 
-const app = new Hono()
-
-app.use(
+const app = new Hono().use(
   '*',
   createInertiaMiddleware({
     view({ head, body }) {
@@ -53,24 +51,24 @@ app.use(
 )
 ```
 
-You will then be able to access the current Inertia instance using Hono's context object to
-render components:
+Access the current Inertia instance through Hono's context. In an `async` route handler,
+return the render chain directly:
 
 ```js
-app.get('/', (ctx) => {
+app.get('/', async (ctx) => {
     return ctx.get('Inertia').render('Home')
 })
 
 // Or...
 
-app.get('/', (ctx) => {
+app.get('/', async (ctx) => {
     return ctx.var.Inertia.render('Home')
 })
 
 // Or...
 import { Inertia } from '@antennajs/adapter-hono'
 
-app.get('/', (ctx) => {
+app.get('/', async (ctx) => {
     return Inertia.from(ctx).render('Home')
 })
 ```
@@ -196,7 +194,7 @@ return ctx.redirect('/profile/edit', 303)
 ```
 
 ```ts
-// GET handler:
+// In an async GET handler:
 return ctx.var.Inertia.render('Profile/Edit')
 ```
 
@@ -333,12 +331,11 @@ createInertiaMiddleware({
 
 ## Responses
 
-Creating an Inertia response is straightforward. To get started, invoke the `Inertia.render()` method within
-your controller or route, providing the context of the request, the name of the JavaScript
-page component that you wish to render, as well as any props (data) for the component.
+Pass the page component name and optional props to `render(component, props?)`.
+The middleware supplies the request from Hono's context; don't pass it to `render()`.
 
 ```js
-app.get('/events/:id', (ctx) => {
+app.get('/events/:id', async (ctx) => {
   const event = { ... }
 
   return ctx.get('Inertia')
@@ -474,7 +471,7 @@ function auth(ctx, next) {
 
 app.use(*, createInertiaMiddleware({ ... }), auth)
 
-app.get('/', () => Inertia.render('Home'))
+app.get('/', async () => Inertia.render('Home'))
 ```
 
 > [!IMPORTANT]

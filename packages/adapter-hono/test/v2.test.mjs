@@ -98,6 +98,27 @@ for (const [format, load] of [
     assert.equal(await response.text(), '<title>Home</title><main>Rendered</main>')
   })
 
+  test(`${format}: a fluent render stays lazy and passes its Response to then()`, async () => {
+    const request = new Request('https://example.test/', { headers })
+    let reads = 0
+    const render = new Core().render(request, 'Home', { count: () => ++reads })
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(reads, 0)
+    render.with('title', 'Late addition')
+
+    const page = await render.then((res) => res.json())
+    assert.deepEqual(page.props, { count: 1, title: 'Late addition' })
+  })
+
+  test(`${format}: then() forwards the original render error to its rejection callback`, async () => {
+    const failure = new Error('Count unavailable')
+    const render = new Core().render(new Request('https://example.test/', { headers }), 'Home', {
+      count: () => Promise.reject(failure),
+    })
+    const error = await render.then(undefined, (err) => err)
+    assert.equal(error, failure)
+  })
+
   test(`${format}: each page uses the URL resolver selected at render time`, async () => {
     const inertia = new Core()
     const request = new Request('https://internal.test/orders/?tag=a%2Fb&tag=c+d#local', { headers })
@@ -133,6 +154,27 @@ for (const [format, load] of [
 
   for (const entry of ['@antennajs/adapter-hono', '@antennajs/adapter-hono/async']) {
     const { Inertia, createInertiaMiddleware } = await load(entry)
+
+    test(`${format} ${entry}: render uses only the middleware request`, async () => {
+      const app = new Hono().use(createInertiaMiddleware({ view: ({ body }) => body, version: () => 'test' }))
+      app.get('/context', async (ctx) => {
+        const inertia = entry.endsWith('/async') ? Inertia : Inertia.from(ctx)
+        assert.throws(() => inertia.render(ctx.req.raw, 'Home'), {
+          name: 'TypeError',
+          message: /Hono supplies the request/,
+        })
+        return inertia.render('Home', { id: 7 })
+      })
+
+      const page = await (await app.request('/context?page=2', { headers })).json()
+      assert.deepEqual([page.url, page.component, page.props.id], ['/context?page=2', 'Home', 7])
+    })
+
+    test(`${format} ${entry}: location honors an explicit native request`, () => {
+      const redirect = Inertia.location(new Request('https://example.test/', { headers }), '/target')
+      assert.equal(redirect.status, 409)
+      assert.equal(redirect.headers.get('X-Inertia-Location'), '/target')
+    })
 
     test(`${format} ${entry}: skipped or failed SSR serves the normal initial page`, async (t) => {
       t.mock.method(console, 'error', () => {})

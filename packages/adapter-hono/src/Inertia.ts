@@ -1,4 +1,9 @@
-import { Inertia as BaseInertia, type InertiaSession, type ThenableInertiaResponse } from '@antennajs/core'
+import {
+  Inertia as BaseInertia,
+  type InertiaSession,
+  type InertiaSharedProps,
+  type ThenableInertiaResponse,
+} from '@antennajs/core'
 import type { HonoRequest } from 'hono'
 import type { ErrorBag, InertiaContext } from './types'
 
@@ -27,17 +32,15 @@ export class Inertia extends BaseInertia {
     this.session.flash('errors', { ...bags, [name]: messages })
   }
 
-  // @ts-ignore
-  public render(
-    ...args: Parameters<BaseInertia['render']> extends [infer _, ...infer U] ? U : never
-  ): ThenableInertiaResponse {
-    return super.render(this.ctx.req.raw, ...args)
+  /** @ts-expect-error Hono supplies the request instead of taking it as the first argument. */
+  public override render(component: string, props?: InertiaSharedProps): ThenableInertiaResponse {
+    if (typeof component !== 'string') {
+      throw new TypeError('Pass a component name to render(); Hono supplies the request.')
+    }
+    return super.render(this.ctx.req.raw, component, props)
   }
 
-  public static location(
-    request: HonoRequest,
-    ...args: Parameters<(typeof BaseInertia)['location']> extends [infer _, ...infer U] ? U : never
-  ): Response {
-    return BaseInertia.location(request.raw, ...args)
+  public static override location(request: Request | HonoRequest, url: string | URL): Response {
+    return BaseInertia.location('raw' in request ? request.raw : request, url)
   }
 }
