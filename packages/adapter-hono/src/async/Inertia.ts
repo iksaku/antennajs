@@ -1,7 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type {
   AlwaysProp,
-  BaseScrollMetadata,
   DeferProp,
   InertiaPrimitive,
   LazyProp,
@@ -12,7 +11,6 @@ import type {
   Resolvable,
   ScrollProp,
 } from '@antennajs/core'
-import type { Promisable } from 'type-fest'
 import { Inertia as BaseInertia } from '../index'
 
 export const InertiaStorage = new AsyncLocalStorage<BaseInertia>()
@@ -26,11 +24,7 @@ type InertiaProxy = BaseInertia & {
   merge<TValue extends InertiaPrimitive>(value: MaybeResolvable<TValue>): MergeProp<TValue>
   deepMerge<TValue extends InertiaPrimitive>(value: MaybeResolvable<TValue>): MergeProp<TValue>
   always<TValue extends InertiaPrimitive>(value: MaybeResolvable<TValue>): AlwaysProp<TValue>
-  scroll<TValue extends InertiaPrimitive>(
-    value: MaybeResolvable<TValue>,
-    wrapper?: string,
-    metadata?: BaseScrollMetadata | ((value: Promisable<TValue>) => BaseScrollMetadata),
-  ): ScrollProp<TValue>
+  scroll<TValue extends InertiaPrimitive>(...args: Parameters<typeof BaseInertia.scroll<TValue>>): ScrollProp<TValue>
   location: typeof BaseInertia.location
 }
 
