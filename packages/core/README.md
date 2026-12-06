@@ -38,6 +38,12 @@ With a session and an Inertia v2.3.3+ client, use `inertia.flash('notice', 'Save
 to send a [one-time message](https://inertiajs.com/docs/v2/data-props/flash-data).
 Read it from `page.flash.notice` in your component.
 
+Hono handles flash expiry for you. If you're writing your own adapter, create one
+`Inertia` instance per request and call `inertia.session?.ageFlashData()` once,
+just before saving the visitor's session. The [Hono middleware](../adapter-hono/src/Middleware.ts)
+shows how to keep page flash across redirects and all Inertia flash data on an
+asset-version reload.
+
 ## Once props
 
 Use a [once prop](https://inertiajs.com/docs/v2/data-props/once-props) for data that

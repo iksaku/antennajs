@@ -153,7 +153,7 @@ for (const [format, load] of [
   })
 
   for (const entry of ['@antennajs/adapter-hono', '@antennajs/adapter-hono/async']) {
-    const { Inertia, createInertiaMiddleware } = await load(entry)
+    const { Inertia, Middleware, createInertiaMiddleware } = await load(entry)
 
     test(`${format} ${entry}: render uses only the middleware request`, async () => {
       const app = new Hono().use(createInertiaMiddleware({ view: ({ body }) => body, version: () => 'test' }))
@@ -584,7 +584,18 @@ for (const [format, load] of [
     test(`${format} ${entry}: redirects renew only page flash, and a version reload delivers it once`, async () => {
       const pages = new Hono()
       const store = new Session()
-      pages.use('*', createInertiaMiddleware({ session: () => store, version: () => 'test', view: ({ body }) => body }))
+      pages.use(
+        '*',
+        createInertiaMiddleware({
+          session: () => store,
+          version(request) {
+            if (request.path === '/broken') throw new Error('Version unavailable')
+            return 'test'
+          },
+          view: ({ body }) => body,
+        }),
+      )
+      pages.onError((_error, ctx) => ctx.body(null, 500))
       pages.post('/save', (ctx) => {
         current(ctx).withErrors({ email: 'Invalid' })
         current(ctx).flash('notice', 'Saved')
@@ -606,6 +617,54 @@ for (const [format, load] of [
       assert.match(html, /&quot;flash&quot;:\{&quot;notice&quot;:&quot;Saved&quot;\}/)
       assert.match(html, /&quot;errors&quot;:\{\}/)
       assert.equal((await (await pages.request('/page', { headers })).json()).flash, undefined)
+
+      await pages.request('/save', { method: 'POST', headers })
+      assert.equal((await pages.request('/broken')).status, 500)
+      const afterFailure = await (await pages.request('/page', { headers })).json()
+      assert.equal(afterFailure.flash, undefined)
+      assert.deepEqual(afterFailure.props.errors, {})
+    })
+
+    test(`${format} ${entry}: a version-change override controls reflashing independently of its response status`, async () => {
+      const store = new Session()
+      class CustomMiddleware extends Middleware {
+        session() {
+          return store
+        }
+        version() {
+          return 'test'
+        }
+        view({ body }) {
+          return body
+        }
+        onVersionChange(request, response, inertia) {
+          if (request.query('mode') === 'legacy') return super.onVersionChange(request, response)
+          if (request.query('mode') === 'delegate') {
+            super.onVersionChange(request, response, inertia)
+            return new Response('Handled', { status: 200 })
+          }
+          return new Response(inertia.getFlashed().notice, { status: 409 })
+        }
+      }
+      const pages = new Hono().use(new CustomMiddleware().toMiddleware())
+      pages.post('/save', (ctx) => {
+        ctx.var.Inertia.flash('notice', 'Saved')
+        ctx.var.Inertia.withErrors({ email: 'Invalid' })
+        return ctx.redirect('/page', 303)
+      })
+      pages.get('/page', (ctx) => ctx.var.Inertia.render('Page'))
+      for (const mode of ['custom', 'legacy', 'delegate']) {
+        await pages.request('/save', { method: 'POST', headers })
+        const stale = await pages.request(`/page?mode=${mode}`, {
+          headers: { ...headers, 'X-Inertia-Version': 'old' },
+        })
+        assert.equal(stale.status, mode === 'delegate' ? 200 : 409)
+        assert.equal(stale.headers.has('X-Inertia-Location'), mode === 'legacy')
+        if (mode === 'custom') assert.equal(await stale.text(), 'Saved')
+        const next = await (await pages.request('/page', { headers })).json()
+        assert.equal(next.flash?.notice, mode === 'delegate' ? 'Saved' : undefined)
+        assert.deepEqual(next.props.errors, mode === 'delegate' ? { email: 'Invalid' } : {})
+      }
     })
 
     app.get('/history', (ctx) => {

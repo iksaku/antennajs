@@ -7,7 +7,7 @@ import type {
   InertiaView,
 } from '@antennajs/core'
 import { Header } from '@antennajs/core'
-import { filled, tap } from '@antennajs/core/util'
+import { filled } from '@antennajs/core/util'
 import type { Context, HonoRequest, Next } from 'hono'
 import { createMiddleware as createHonoMiddleware } from 'hono/factory'
 import type { Promisable } from 'type-fest'
@@ -77,8 +77,9 @@ export abstract class Middleware {
 
   public async handle(ctx: InertiaContext, next: Next): Promise<void> {
     const request = ctx.req
+    const inertia = new Inertia(ctx, this.rootElementId, this.session(ctx))
 
-    const inertia = tap(new Inertia(ctx, this.rootElementId, this.session(ctx)), (inertia) => {
+    try {
       inertia.version(this.version(request))
       inertia.resolveUrlUsing(this.urlResolver())
       inertia.share(
@@ -92,26 +93,18 @@ export abstract class Middleware {
       inertia.setSSR(this.ssr())
 
       ctx.set('Inertia', inertia)
-    })
-
-    try {
       await next()
 
       let response = ctx.res
-
       response.headers.set('Vary', Header.INERTIA)
 
-      // Match the redirect statuses recognized by Laravel's response, before the Inertia-only checks.
-      if ([201, 301, 302, 303, 307, 308].includes(response.status)) {
-        const flashed = inertia.getFlashed()
-        if (Object.keys(flashed).length) inertia.session?.flash('flash_data', flashed)
-      }
+      // Laravel treats these statuses as redirects, including for non-Inertia visits.
+      if ([201, 301, 302, 303, 307, 308].includes(response.status)) this.reflash(inertia)
 
       if (!request.header(Header.INERTIA)) return
 
       if (request.method === 'GET' && (request.header(Header.VERSION) ?? '') !== ((await inertia.getVersion()) ?? '')) {
-        response = this.onVersionChange(request, response)
-        if (response.status === 409) inertia.session?.reflash()
+        response = this.onVersionChange(request, response, inertia)
       }
 
       if (response.status === 200 && (await response.clone().text()).trim() === '') {
@@ -137,6 +130,11 @@ export abstract class Middleware {
     return createHonoMiddleware<InertiaEnv>(this.handle.bind(this))
   }
 
+  protected reflash(inertia: Inertia): void {
+    const flashed = inertia.getFlashed()
+    if (Object.keys(flashed).length) inertia.session?.flash('flash_data', flashed)
+  }
+
   public onEmptyResponse(request: HonoRequest, _response: Response): Response {
     const referer = request.header('referer')
 
@@ -148,7 +146,8 @@ export abstract class Middleware {
     })
   }
 
-  public onVersionChange(request: HonoRequest, _response: Response): Response {
+  public onVersionChange(request: HonoRequest, _response: Response, inertia?: Inertia): Response {
+    inertia?.session?.reflash()
     return Inertia.location(request, request.url)
   }
 }
@@ -165,7 +164,7 @@ export type InertiaMiddlewareOpts = {
   view: InertiaView
   ssr?: InertiaSSR
   onEmptyResponse?: (request: HonoRequest, response: Response) => Response
-  onVersionChange?: (request: HonoRequest, response: Response) => Response
+  onVersionChange?: Middleware['onVersionChange']
 }
 
 export function createMiddlewareFrom(base: typeof Middleware, opts: InertiaMiddlewareOpts) {
@@ -214,8 +213,8 @@ export function createMiddlewareFrom(base: typeof Middleware, opts: InertiaMiddl
       return opts.onEmptyResponse?.(request, response) ?? super.onEmptyResponse(request, response)
     }
 
-    public onVersionChange(request: HonoRequest, response: Response): Response {
-      return opts.onVersionChange?.(request, response) ?? super.onVersionChange(request, response)
+    public onVersionChange(...args: Parameters<Middleware['onVersionChange']>): Response {
+      return opts.onVersionChange?.(...args) ?? super.onVersionChange(...args)
     }
   })()
 

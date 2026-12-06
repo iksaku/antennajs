@@ -201,8 +201,12 @@ return ctx.var.Inertia.render('Profile/Edit')
 `withErrors(messages, name = 'default')` replaces that named bag and leaves the
 others intact. The middleware shares `page.props.errors` on full and partial
 visits. Flashed errors can be read repeatedly during the next request through
-the middleware. They expire when it ends, even if it redirects again. An asset
-version conflict (409) preserves them for the browser's full reload.
+the middleware. They expire when it ends, even if it redirects again. The default
+`onVersionChange` preserves all Inertia flash data for the browser's full reload.
+Returning a `409` from a custom handler does not preserve it. In a subclass,
+forward the request's Inertia instance to `super.onVersionChange(request, response, inertia)`
+to preserve flash. Calling `super` with only `request` and `response` still returns
+the reload response, but does not preserve flash.
 
 When a `default` bag is present, only that bag is returned: the example produces
 `errors.email`, or `errors.profile.email` if the visit sends
