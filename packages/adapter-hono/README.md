@@ -25,9 +25,7 @@ Hono application:
 import { Hono } from 'hono'
 import { createInertiaMiddleware } from '@antennajs/adapter-hono'
 
-const app = new Hono()
-
-app.use(
+const app = new Hono().use(
   '*',
   createInertiaMiddleware({
     view({ head, body }) {
@@ -53,24 +51,24 @@ app.use(
 )
 ```
 
-You will then be able to access the current Inertia instance using Hono's context object to
-render components:
+Access the current Inertia instance through Hono's context. In an `async` route handler,
+return the render chain directly:
 
 ```js
-app.get('/', (ctx) => {
+app.get('/', async (ctx) => {
     return ctx.get('Inertia').render('Home')
 })
 
 // Or...
 
-app.get('/', (ctx) => {
+app.get('/', async (ctx) => {
     return ctx.var.Inertia.render('Home')
 })
 
 // Or...
 import { Inertia } from '@antennajs/adapter-hono'
 
-app.get('/', (ctx) => {
+app.get('/', async (ctx) => {
     return Inertia.from(ctx).render('Home')
 })
 ```
@@ -124,6 +122,24 @@ createInertiaMiddleware({
 > 
 > If you have configured server-side rendering, you must also give it the same `id`.
 
+### Customizing the page URL
+
+By default, Inertia uses the request path and query string for `page.url`. If your
+app is mounted behind a proxy that strips `/shop`, add it back for the client:
+
+```ts
+createInertiaMiddleware({
+  urlResolver(request) {
+    const { pathname, search } = new URL(request.url)
+    return `/shop${pathname}${search}`
+  },
+  view: ({ body }) => body,
+})
+```
+
+The callback receives the native `Request` (`ctx.req.raw`) and can be async. In
+class-based middleware, override `urlResolver()` to return the callback.
+
 ### Asset versioning
 
 To enable automatic asset refreshing, you need to tell Inertia the current version of your
@@ -148,6 +164,74 @@ createInertiaMiddleware({
   // ...
 })
 ```
+
+### Sessions
+
+To use `clearHistory()`, `withErrors()`, or `flash()`, pass the visitor's store
+through the middleware's `session` option (or override `session(ctx)` in class-based
+middleware). Return an `InertiaSession` with synchronous `get`, `set`, and `unset`
+methods, or `undefined` if the request has no session.
+
+```ts
+createInertiaMiddleware({
+  session: (ctx) => sessionForRequest(ctx.req.raw), // Your application's lookup
+  view: ({ body }) => body,
+})
+```
+
+Register your session middleware before Inertia. Load the session before
+`await next()` and save it afterwards, including when the handler redirects.
+
+### Validation errors
+
+When validation fails, flash the errors to the visitor's [session](#sessions)
+before redirecting. The form's GET handler only needs to render the page:
+
+```ts
+// POST handler, on validation failure:
+ctx.var.Inertia.withErrors({ email: ['Email is required.'] })
+return ctx.redirect('/profile/edit', 303)
+```
+
+```ts
+// In an async GET handler:
+return ctx.var.Inertia.render('Profile/Edit')
+```
+
+`withErrors(messages, name = 'default')` replaces that named bag and leaves the
+others intact. The middleware shares `page.props.errors` on full and partial
+visits. Flashed errors can be read repeatedly during the next request through
+the middleware. They expire when it ends, even if it redirects again. The default
+`onVersionChange` preserves all Inertia flash data for the browser's full reload.
+Returning a `409` from a custom handler does not preserve it. In a subclass,
+forward the request's Inertia instance to `super.onVersionChange(request, response, inertia)`
+to preserve flash. Calling `super` with only `request` and `response` still returns
+the reload response, but does not preserve flash.
+
+When a `default` bag is present, only that bag is returned: the example produces
+`errors.email`, or `errors.profile.email` if the visit sends
+`X-Inertia-Error-Bag: profile`. Without a `default` bag, named bags keep their
+names. Each field accepts a string or a list of messages. The first message is
+returned unless you set `withAllErrors: true`, which returns an array per field.
+
+For a direct render, `ctx.set('inertiaErrors', bags)` supplies bags for that
+request only, overriding any session bags without modifying them. This works
+without a session; `withErrors()` requires one. With neither source, `errors` is `{}`.
+
+### Flash data
+
+With a [session](#sessions), send a one-time notice on `page.flash` (Inertia
+client v2.3.3+). Unlike validation errors, it survives intermediate redirects:
+
+```ts
+ctx.var.Inertia.flash('notice', 'Profile saved')
+return ctx.redirect('/profile', 303)
+```
+
+For a direct render, chain `.flash({ notice: 'Profile saved' })` onto `render('Profile')`
+inside an async route handler.
+Calls merge by key; the last value for a key wins. The page includes flash even
+on a partial reload. After delivery, subsequent requests omit the `flash` field.
 
 ### Sharing data
 
@@ -195,6 +279,21 @@ app.use('*', createInertiaMiddleware({ ... }), (ctx) => {
 })
 ```
 
+Use `shareOnce` for shared data that changes infrequently. For example, an
+Inertia v2.2.20+ client can reuse the same country list across pages:
+
+```ts
+createInertiaMiddleware({
+  view, // Your existing root view
+  shareOnce: () => ({
+    countries: () => loadCountries(),
+  }),
+})
+```
+
+To share it from a route handler instead, call
+`ctx.var.Inertia.shareOnce('countries', () => loadCountries())` before `render()`.
+
 ### Customizing your root view
 
 The `view` option of the middleware allow you to pass a function to generate your application
@@ -236,12 +335,11 @@ createInertiaMiddleware({
 
 ## Responses
 
-Creating an Inertia response is straightforward. To get started, invoke the `Inertia.render()` method within
-your controller or route, providing the context of the request, the name of the JavaScript
-page component that you wish to render, as well as any props (data) for the component.
+Pass the page component name and optional props to `render(component, props?)`.
+The middleware supplies the request from Hono's context; don't pass it to `render()`.
 
 ```js
-app.get('/events/:id', (ctx) => {
+app.get('/events/:id', async (ctx) => {
   const event = { ... }
 
   return ctx.get('Inertia')
@@ -377,7 +475,7 @@ function auth(ctx, next) {
 
 app.use(*, createInertiaMiddleware({ ... }), auth)
 
-app.get('/', () => Inertia.render('Home'))
+app.get('/', async () => Inertia.render('Home'))
 ```
 
 > [!IMPORTANT]
@@ -406,6 +504,10 @@ createInertiaMiddleware({
   // ...
 })
 ```
+
+To skip server rendering for a page, return `null` from your async `ssr` callback.
+If the callback throws or rejects, AntennaJS logs the error on the server and sends
+the same initial HTML as when SSR is disabled. The browser then renders the page.
 
 Here are some implementation examples for different frameworks:
 
@@ -490,3 +592,23 @@ createInertiaMiddleware({
 
 Instructions for official framework adapters can be found in [Inertia's SSR Documentation](https://inertiajs.com/server-side-rendering#client-side-hydration).
 Otherwise, please consult your framework-specific adapter for more details.
+
+## Inertia v2 client future options
+
+### Script element for initial page data
+
+Inertia v2 defaults to the root element's `data-page` attribute. Starting in
+v2.2.20, the client can opt into a JSON script element, the [format required by the v3 client](https://inertiajs.com/docs/v3/getting-started/upgrade-guide#future-options-removed).
+
+Set `useScriptElementForInitialPage: true` in `createInertiaMiddleware` and enable
+the matching [v2 client option](https://inertiajs.com/docs/v2/installation/client-side-setup#script-element-for-page-data):
+
+```js
+createInertiaApp({
+  defaults: { future: { useScriptElementForInitialPage: true } },
+  // ...
+})
+```
+
+For SSR, use the latest v2 client adapter and enable the same setting in your
+SSR entry point, which renders the root element.

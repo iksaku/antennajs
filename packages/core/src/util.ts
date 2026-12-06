@@ -48,7 +48,7 @@ export function filled(value: unknown): boolean {
 }
 
 function isObjectAndContainsMethod(obj: unknown, method: string): boolean {
-  return isObjectLike(obj) && Object.hasOwn(obj as object, method) && isFunction(obj[method])
+  return isObjectLike(obj) && isFunction(obj[method])
 }
 
 export function castsToArray(obj: unknown): obj is ArrayCastable {

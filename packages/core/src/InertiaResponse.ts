@@ -1,9 +1,10 @@
-import { isFunction, isPlainObject, mapValues, merge, omit, omitBy, pick, pickBy, toMerged, uniq } from 'es-toolkit'
+import { isFunction, isPlainObject, mapValues, merge, omit, omitBy, pick, pickBy, uniq } from 'es-toolkit'
 import { castArray, omit as omitDeep, pick as pickDeep, set } from 'es-toolkit/compat'
 import { encode } from 'html-entities'
 import type { Arrayable, Promisable } from 'type-fest'
 import { PropertyContext, RenderContext } from './context'
-import { AlwaysProp, BaseProp, DeferProp, MergeableProp, ScrollProp } from './props'
+import type { Inertia } from './Inertia'
+import { AlwaysProp, BaseProp, DeferProp, MergeableProp, resolvesOnce, ScrollProp } from './props'
 import { Header } from './support'
 import type {
   InertiaPageResponse,
@@ -12,6 +13,7 @@ import type {
   InertiaRenderProps,
   InertiaSharedProps,
   InertiaSSR,
+  InertiaUrlResolver,
   InertiaView,
   ProvidesInertiaProperties,
 } from './types'
@@ -21,10 +23,15 @@ import {
   objectGroupBy,
   objectPartition,
   providesInertiaProperties,
-  value,
+  providesInertiaScrollMetadata,
 } from './util'
 
 export type ThenableInertiaResponse = PromiseLike<Response> & Omit<InertiaResponse, 'then'>
+
+// with() reads the provider's result; it doesn't choose a return type for the caller.
+type PropsProvider = {
+  toInertiaProperties(context: RenderContext): ReturnType<ProvidesInertiaProperties['toInertiaProperties']>
+}
 
 export class InertiaResponse implements PromiseLike<Response> {
   protected _viewData: Record<string, unknown> = {}
@@ -43,7 +50,16 @@ export class InertiaResponse implements PromiseLike<Response> {
     protected _ssr?: InertiaSSR,
     protected _clearHistory = false,
     protected _encryptHistory = false,
+    private readonly inertia?: Inertia,
+    protected readonly _useScriptElementForInitialPage = false,
+    protected readonly _urlResolver?: InertiaUrlResolver,
   ) {}
+
+  public flash(key: string | Record<string, unknown>, value: unknown = null): ThenableInertiaResponse {
+    if (!this.inertia) throw new Error('Use Inertia.render() to flash data on a response.')
+    this.inertia.flash(key, value)
+    return this
+  }
 
   /**
    * Add additional properties to the page.
@@ -51,12 +67,9 @@ export class InertiaResponse implements PromiseLike<Response> {
    * @see {@link https://inertiajs.com/responses#properties}
    */
   public with(data: InertiaSharedProps): ThenableInertiaResponse
-  public with(props: ProvidesInertiaProperties): ThenableInertiaResponse
+  public with(props: PropsProvider): ThenableInertiaResponse
   public with(key: string, value: unknown): ThenableInertiaResponse
-  public with(
-    key: string | InertiaSharedProps | ProvidesInertiaProperties,
-    value: unknown = undefined,
-  ): ThenableInertiaResponse {
+  public with(key: string | InertiaSharedProps | PropsProvider, value: unknown = undefined): ThenableInertiaResponse {
     if (typeof key === 'string') {
       set(this._props, key, value)
     } else if (providesInertiaProperties(key)) {
@@ -97,33 +110,31 @@ export class InertiaResponse implements PromiseLike<Response> {
     return this
   }
 
-  // biome-ignore lint/suspicious/noThenProperty: Used to chain method calls and auto-magically convert to a Response.
-  // biome-ignore lint/suspicious/noExplicitAny: Too lazy to write the full type.
-  public async then(resolve: any) {
-    return await resolve(this.toResponse())
-  }
+  // biome-ignore lint/suspicious/noThenProperty: Awaiting the builder renders the response.
+  public then: PromiseLike<Response>['then'] = (resolve, reject) => this.toResponse().then(resolve, reject)
 
   protected async toResponse(): Promise<Response> {
-    const props = await this.resolveProperties(this._props)
+    this._props = await this.resolveInertiaPropsProviders(this._props)
+    const props = await this.resolveProperties({ ...this._props })
 
     const page: InertiaPageResponse = {
       ...{
         component: this._component,
         props: props,
-        url: value(() => {
-          const url = new URL(this.request.url)
-
-          return `${url.pathname}${url.search}`
-        }) as string,
+        url: await this.getUrl(),
         version: await this._version,
         clearHistory: this._clearHistory,
         encryptHistory: this._encryptHistory,
       },
-      ...this.resolveMergeProps(),
+      ...this.resolveMergeProps(props),
       ...this.resolveDeferredProps(),
+      ...this.resolveOnceProps(),
       ...this.resolveCacheDirections(),
       ...(await this.resolveScrollProps()),
     }
+
+    const flash = this.inertia?.getFlashed()
+    if (flash && Object.keys(flash).length) page.flash = flash
 
     if (this.request.headers.get(Header.INERTIA)) {
       return new Response(JSON.stringify(page), {
@@ -139,13 +150,16 @@ export class InertiaResponse implements PromiseLike<Response> {
       throw new Error('Inertia View has not been provided. Please bring your own view.')
     }
 
-    const { head, body } = !this._ssr
-      ? {
-          head: [],
-          body: `<div id="${this._rootElementId}" data-page="${encode(JSON.stringify(page))}"></div>`,
-        }
-      : await this._ssr(page)
+    let ssr: Awaited<ReturnType<InertiaSSR>> = null
+    if (this._ssr) {
+      try {
+        ssr = await this._ssr(page)
+      } catch (error) {
+        console.error(error)
+      }
+    }
 
+    const { head, body } = ssr ?? { head: [], body: this.renderRootElement(page) }
     const renderProps: InertiaRenderProps = {
       request: this.request,
       data: this._viewData,
@@ -161,12 +175,30 @@ export class InertiaResponse implements PromiseLike<Response> {
     })
   }
 
+  protected getUrl(): Promisable<string> {
+    if (this._urlResolver) return this._urlResolver(this.request)
+    const { pathname, search } = new URL(this.request.url)
+    return pathname + search
+  }
+
+  protected renderRootElement(page: InertiaPageResponse): string {
+    const id = encode(this._rootElementId)
+    const json = JSON.stringify(page)
+
+    if (this._useScriptElementForInitialPage) {
+      const data = json.replaceAll('<', '\\u003C').replaceAll('>', '\\u003E')
+      return `<script data-page="${id}" type="application/json">${data}</script><div id="${id}"></div>`
+    }
+
+    return `<div id="${id}" data-page="${encode(json)}"></div>`
+  }
+
   /**
    * Resolve the properties for the response.
    */
   protected async resolveProperties(props: InertiaSharedProps): Promise<InertiaSharedProps> {
-    props = await this.resolveInertiaPropsProviders(props)
     props = this.resolvePartialProperties(props)
+    if (this.request.headers.get(Header.INERTIA) && !this.isPartial()) props = this.excludeRememberedOnce(props)
     props = await this.resolveArrayableProperties(props)
     props = this.resolveAlways(props)
     props = await this.resolvePropertyInstances(props)
@@ -178,13 +210,17 @@ export class InertiaResponse implements PromiseLike<Response> {
    * Resolve the ProvidesInertiaProperties props.
    */
   protected async resolveInertiaPropsProviders(props: InertiaSharedProps) {
+    if (!this._inertiaPropsProviders.length) return props
+
     const renderContext = new RenderContext(this._component, this.request)
+    // Copy the prop containers, but keep class instances as the receivers of their methods.
+    const resolved = merge({}, props)
 
     for (const value of this._inertiaPropsProviders) {
-      props = toMerged(props, await value.toInertiaProperties(renderContext))
+      merge(resolved, await value.toInertiaProperties(renderContext))
     }
 
-    return props
+    return resolved
   }
 
   /**
@@ -194,11 +230,15 @@ export class InertiaResponse implements PromiseLike<Response> {
    */
   protected resolvePartialProperties(props: InertiaSharedProps): InertiaSharedProps {
     if (!this.isPartial()) {
-      return pickBy(props, (value) => !(value instanceof BaseProp && value.ignoreFirstLoad))
+      return pickBy(
+        props,
+        (prop) =>
+          !(prop instanceof BaseProp && prop.ignoreFirstLoad) && !(prop instanceof ScrollProp && prop.shouldDefer()),
+      )
     }
 
-    const only = (this.request.headers.get(Header.PARTIAL_ONLY) ?? '').split(',').filter(Boolean)
-    const except = (this.request.headers.get(Header.PARTIAL_EXCEPT) ?? '').split(',').filter(Boolean)
+    const only = this.getOnlyProps()
+    const except = this.getExceptProps()
 
     if (only.length) {
       // Filter properties even if in dot-notation.
@@ -252,23 +292,19 @@ export class InertiaResponse implements PromiseLike<Response> {
   }
 
   protected resolveOnly(props: InertiaSharedProps): InertiaSharedProps {
-    const only = (this.request.headers.get(Header.PARTIAL_ONLY) ?? '').split(',').filter(Boolean)
-
     // Filter properties even if in dot-notation.
-    return pickDeep(props, only)
+    return pickDeep(props, this.getOnlyProps())
   }
 
   protected resolveExcept(props: InertiaSharedProps): InertiaSharedProps {
-    const except = (this.request.headers.get(Header.PARTIAL_EXCEPT) ?? '').split(',').filter(Boolean)
-
     // Omit properties even if in dot-notation.
-    return omitDeep(props, except)
+    return omitDeep(props, this.getExceptProps())
   }
 
   protected resolveAlways(props: InertiaSharedProps): InertiaSharedProps {
     const always = pickBy(this._props, (value) => value instanceof AlwaysProp)
 
-    return toMerged(always, props)
+    return merge(always, props)
   }
 
   /**
@@ -278,16 +314,13 @@ export class InertiaResponse implements PromiseLike<Response> {
     const entries = Array.isArray(props) ? props.entries() : Object.entries(props)
 
     for (let [key, value] of entries) {
-      if (value instanceof ScrollProp) {
-        value.configureMergeIntent(this.request)
-      }
-
       if (isFunction(value)) {
         value = await value()
       } else if (value instanceof BaseProp) {
         value = await value.resolve()
       }
 
+      const paginator = props[key] instanceof ScrollProp ? value : undefined
       const currentKey = parentKey ? `${parentKey}.${key}` : String(key)
 
       if (castsToInertiaProperty(value)) {
@@ -298,8 +331,14 @@ export class InertiaResponse implements PromiseLike<Response> {
         value = await value.toArray()
       }
 
-      if (Array.isArray(value) || isPlainObject(value)) {
-        value = await this.resolvePropertyInstances(value, currentKey)
+      if (Array.isArray(value)) {
+        value = await this.resolvePropertyInstances([...value], currentKey)
+      } else if (isPlainObject(value)) {
+        const data =
+          value === paginator && providesInertiaScrollMetadata(value)
+            ? omit(value, ['toInertiaScrollMetadata'])
+            : { ...value }
+        value = await this.resolvePropertyInstances(data, currentKey)
       }
 
       props[key] = value
@@ -327,35 +366,69 @@ export class InertiaResponse implements PromiseLike<Response> {
     }
   }
 
+  protected parsePropsFromHeader(header: string): string[] {
+    return this.request.headers.get(header)?.split(',').filter(Boolean) ?? []
+  }
+
+  protected getOnlyProps(): string[] {
+    return this.parsePropsFromHeader(Header.PARTIAL_ONLY)
+  }
+
+  protected getExceptProps(): string[] {
+    return this.parsePropsFromHeader(Header.PARTIAL_EXCEPT)
+  }
+
   /**
    * Get the props that should be reset based on the request headers.
    */
   protected getResetProps(): string[] {
-    return (this.request.headers.get(Header.RESET) ?? '').split(',').filter(Boolean)
+    return this.parsePropsFromHeader(Header.RESET)
+  }
+
+  protected getExceptOnceProps(): string[] {
+    return this.parsePropsFromHeader(Header.EXCEPT_ONCE_PROPS)
   }
 
   /**
    * Get the props that should be considered for merging based on the request headers.
    */
   protected getMergePropsForRequest(rejectResetProps = true): InertiaSharedProps<MergeableProp> {
-    const resetProps = rejectResetProps ? this.getResetProps() : []
-    const onlyProps = (this.request.headers.get(Header.PARTIAL_ONLY) ?? '').split(',').filter(Boolean)
-    const exceptProps = (this.request.headers.get(Header.PARTIAL_EXCEPT) ?? '').split(',').filter(Boolean)
+    const only = this.getOnlyProps()
+    let props = pickBy(
+      this._props,
+      (prop) => prop instanceof MergeableProp && prop.shouldMerge(),
+    ) as InertiaSharedProps<MergeableProp>
+    if (rejectResetProps) props = omit(props, this.getResetProps())
+    if (only.length) props = pick(props, only)
+    return omit(props, this.getExceptProps())
+  }
 
-    let props = pickBy(this._props, (prop) => prop instanceof MergeableProp) as InertiaSharedProps<MergeableProp>
-    props = pickBy(props, (prop) => prop.shouldMerge())
-    props = omit(props, resetProps)
-    props = onlyProps.length === 0 ? props : pick(props, onlyProps)
-    props = omit(props, exceptProps)
+  private excludeRememberedOnce<T>(props: InertiaSharedProps<T>): InertiaSharedProps<T> {
+    const keys = this.getExceptOnceProps()
+    if (!keys.length) return props
+    const remembered = new Set(keys)
+    return omitBy(props, (prop, key) => resolvesOnce(prop) && !prop.forceRefresh && remembered.has(prop.onceKey ?? key))
+  }
 
-    return props
+  protected resolveOnceProps(): Pick<InertiaPageResponse, 'onceProps'> {
+    const only = this.getOnlyProps()
+    const props = only.length ? pick(this._props, only) : this._props
+    const entries = Object.entries(omit(props, this.getExceptProps())).flatMap(([key, prop]) =>
+      resolvesOnce(prop) ? [[prop.onceKey ?? key, { prop: key, expiresAt: prop.expiresAt() }] as const] : [],
+    )
+    return entries.length ? { onceProps: Object.fromEntries(entries) } : {}
   }
 
   /**
    * Resolve merge props configuration for client-side prop merging.
    */
-  protected resolveMergeProps(): Record<string, string[]> {
+  protected resolveMergeProps(resolved: InertiaSharedProps = {}): Record<string, string[]> {
     const mergeProps = this.getMergePropsForRequest()
+    for (const [key, prop] of Object.entries(mergeProps)) {
+      if (prop instanceof ScrollProp && Object.hasOwn(resolved, key)) {
+        prop.configureMergeIntent(this.request, resolved[key])
+      }
+    }
 
     return pickBy(
       {
@@ -422,14 +495,12 @@ export class InertiaResponse implements PromiseLike<Response> {
       return {}
     }
 
+    const deferred = pickBy(
+      this._props,
+      (prop) => prop instanceof DeferProp || (prop instanceof ScrollProp && prop.shouldDefer()),
+    ) as InertiaSharedProps<DeferProp<InertiaPrimitive> | ScrollProp<InertiaPrimitive>>
     const deferredProps = mapValues(
-      objectGroupBy(
-        // Only keep Defer props
-        pickBy(this._props, (prop) => prop instanceof DeferProp) as InertiaSharedProps<DeferProp<InertiaPrimitive>>,
-        // And make groups
-        (prop) => prop.group(),
-      ),
-      // Finally, transform each group to be an array of prop string keys
+      objectGroupBy(this.excludeRememberedOnce(deferred), (prop) => prop.group()),
       (group) => Object.keys(group),
     )
 
@@ -441,6 +512,7 @@ export class InertiaResponse implements PromiseLike<Response> {
    */
   protected async resolveScrollProps(): Promise<{ scrollProps?: InertiaPageResponse['scrollProps'] }> {
     const resetProps = this.getResetProps()
+    const isPartial = this.isPartial()
 
     const scrollProps: InertiaPageResponse['scrollProps'] = {}
 
@@ -449,6 +521,7 @@ export class InertiaResponse implements PromiseLike<Response> {
         ScrollProp<InertiaPrimitive>
       >,
     )) {
+      if (!isPartial && prop.shouldDefer()) continue
       scrollProps[key] = {
         ...(await prop.metadata()),
         reset: resetProps.includes(key),

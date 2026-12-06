@@ -1,13 +1,19 @@
-import { Inertia as BaseInertia, type ThenableInertiaResponse } from '@antennajs/core'
+import {
+  Inertia as BaseInertia,
+  type InertiaSession,
+  type InertiaSharedProps,
+  type ThenableInertiaResponse,
+} from '@antennajs/core'
 import type { HonoRequest } from 'hono'
-import type { InertiaContext } from './types'
+import type { ErrorBag, InertiaContext } from './types'
 
 export class Inertia extends BaseInertia {
   public constructor(
     protected readonly ctx: InertiaContext,
     _rootElementId = 'app',
+    session?: InertiaSession,
   ) {
-    super(_rootElementId)
+    super(_rootElementId, session)
   }
 
   public static from(ctx: InertiaContext): Inertia {
@@ -20,17 +26,21 @@ export class Inertia extends BaseInertia {
     return instance
   }
 
-  // @ts-ignore
-  public render(
-    ...args: Parameters<BaseInertia['render']> extends [infer _, ...infer U] ? U : never
-  ): ThenableInertiaResponse {
-    return super.render(this.ctx.req.raw, ...args)
+  public withErrors(messages: ErrorBag, name = 'default'): void {
+    if (!this.session) throw new Error('withErrors() requires passing an InertiaSession to Inertia.')
+    const bags = this.session.get('errors') as Record<string, ErrorBag> | undefined
+    this.session.flash('errors', { ...bags, [name]: messages })
   }
 
-  public static location(
-    request: HonoRequest,
-    ...args: Parameters<(typeof BaseInertia)['location']> extends [infer _, ...infer U] ? U : never
-  ): Response {
-    return BaseInertia.location(request.raw, ...args)
+  /** @ts-expect-error Hono supplies the request instead of taking it as the first argument. */
+  public override render(component: string, props?: InertiaSharedProps): ThenableInertiaResponse {
+    if (typeof component !== 'string') {
+      throw new TypeError('Pass a component name to render(); Hono supplies the request.')
+    }
+    return super.render(this.ctx.req.raw, component, props)
+  }
+
+  public static override location(request: Request | HonoRequest, url: string | URL): Response {
+    return BaseInertia.location('raw' in request ? request.raw : request, url)
   }
 }

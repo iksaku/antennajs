@@ -10,6 +10,7 @@ export type InertiaPropsContainer<T = unknown> = Record<string, T> | T[]
 export type InertiaSharedProps<T = unknown> = Record<string, T>
 
 export type InertiaVersion = MaybeResolvable<string | null>
+export type InertiaUrlResolver = (request: Request) => Promisable<string>
 
 export type InertiaRenderProps = {
   request: Request
@@ -20,11 +21,13 @@ export type InertiaRenderProps = {
 
 export type InertiaView = (props: InertiaRenderProps) => Promisable<string>
 
-export type InertiaPageResponse = Omit<Page, 'props' | 'rememberedState'> & {
+export type InertiaPageResponse = Omit<Page, 'props' | 'rememberedState' | 'flash'> & {
   props: Omit<Page['props'], 'errors'>
+  flash?: Record<string, unknown>
+  onceProps?: Record<string, { prop: string; expiresAt: number | null }>
 }
 
-export type InertiaSSR = (page: InertiaPageResponse) => Promise<{ head: string[]; body: string }>
+export type InertiaSSR = (page: InertiaPageResponse) => Promise<{ head: string[]; body: string } | null>
 
 export interface ArrayCastable {
   toArray<T = unknown>(): Promisable<T[]>

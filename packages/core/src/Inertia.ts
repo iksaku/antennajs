@@ -1,13 +1,15 @@
 import { get, set } from 'es-toolkit/compat'
 import type { Promisable } from 'type-fest'
 import { InertiaResponse, type ThenableInertiaResponse } from './InertiaResponse'
-import { AlwaysProp, DeferProp, LazyProp, MergeProp, OptionalProp, ScrollProp } from './props'
+import { AlwaysProp, DeferProp, LazyProp, MergeProp, OnceProp, OptionalProp, ScrollProp } from './props'
+import { type InertiaSession, Session } from './Session'
 import type { BaseScrollMetadata } from './scroll'
 import { Header } from './support'
 import type {
   InertiaPrimitive,
   InertiaSharedProps,
   InertiaSSR,
+  InertiaUrlResolver,
   InertiaVersion,
   InertiaView,
   MaybeResolvable,
@@ -15,17 +17,25 @@ import type {
 } from './types'
 import { value } from './util'
 
+const CLEAR_HISTORY = 'clear_history'
+
 export class Inertia {
   protected _version: InertiaVersion = null
+  protected _urlResolver?: InertiaUrlResolver
   protected _sharedProps: InertiaSharedProps = {}
   protected _view: InertiaView | undefined = undefined
+  protected _useScriptElementForInitialPage = false
   protected _ssr: InertiaSSR | undefined = undefined
-  protected _clearHistory = false
+  readonly #session?: Session
   protected _encryptHistory = false
 
-  public constructor(protected readonly _rootElementId = 'app') {
+  public constructor(
+    protected readonly _rootElementId = 'app',
+    session?: InertiaSession,
+  ) {
     // Clean up id
     this._rootElementId = this._rootElementId.replaceAll(/^['"]+|['"]+$/g, '')
+    if (session !== undefined) this.#session = new Session(session)
   }
 
   public share(key: string | InertiaSharedProps, value: unknown = undefined): void {
@@ -37,6 +47,12 @@ export class Inertia {
         ...Object.fromEntries(Object.entries(key)),
       }
     }
+  }
+
+  public shareOnce<T extends InertiaPrimitive>(key: string, callback: Resolvable<T> | OnceProp<T>): OnceProp<T> {
+    const prop = callback instanceof OnceProp ? callback : Inertia.once(callback)
+    this.share(key, prop)
+    return prop
   }
 
   public getShared(key: string = null, _default: unknown = undefined): unknown {
@@ -59,8 +75,27 @@ export class Inertia {
     return value(this._version)
   }
 
+  public resolveUrlUsing(urlResolver?: InertiaUrlResolver): void {
+    this._urlResolver = urlResolver
+  }
+
+  public get session(): Session | undefined {
+    return this.#session
+  }
+
+  public flash(key: string | Record<string, unknown>, value: unknown = null): this {
+    if (!this.#session) throw new Error('flash() requires passing an InertiaSession to Inertia.')
+    this.#session.now('flash_data', { ...this.getFlashed(), ...(typeof key === 'string' ? { [key]: value } : key) })
+    return this
+  }
+
+  public getFlashed(): Record<string, unknown> {
+    return (this.#session?.get('flash_data') ?? {}) as Record<string, unknown>
+  }
+
   public clearHistory(): void {
-    this._clearHistory = true
+    if (!this.#session) throw new Error('clearHistory() requires passing an InertiaSession to Inertia.')
+    this.#session.set(CLEAR_HISTORY, true)
   }
 
   public encryptHistory(encrypt = true): void {
@@ -71,12 +106,20 @@ export class Inertia {
     this._view = view
   }
 
+  public useScriptElementForInitialPage(enabled = true): void {
+    this._useScriptElementForInitialPage = enabled
+  }
+
   public setSSR(ssr: InertiaSSR | undefined): void {
     this._ssr = ssr
   }
 
   public static lazy<TValue extends InertiaPrimitive>(callback: Resolvable<TValue>): LazyProp<TValue> {
     return new LazyProp(callback)
+  }
+
+  public static once<TValue extends InertiaPrimitive>(callback: Resolvable<TValue>): OnceProp<TValue> {
+    return new OnceProp(callback)
   }
 
   public static optional<TValue extends InertiaPrimitive>(callback: Resolvable<TValue>): OptionalProp<TValue> {
@@ -119,6 +162,11 @@ export class Inertia {
       { ...this._sharedProps, ...props },
       this._view,
       this._ssr,
+      this.#session?.pull(CLEAR_HISTORY) === true,
+      this._encryptHistory,
+      this,
+      this._useScriptElementForInitialPage,
+      this._urlResolver,
     )
   }
 
