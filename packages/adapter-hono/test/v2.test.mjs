@@ -763,21 +763,23 @@ for (const [format, load] of [
           return { ...pagination, currentPage: this.data[0].id() }
         },
       }
-      const pages = new Hono().use(createInertiaMiddleware({ view: ({ body }) => body }))
-      pages.get('/', (ctx) =>
-        current(ctx).render('Scroll', {
-          posts: Inertia.scroll(paginator, undefined, ctx.req.query('explicit') ? metadata() : undefined),
-        }),
-      )
 
-      for (const explicit of [false, true]) {
-        const response = await pages.request(explicit ? '/?explicit=1' : '/', { headers: { 'X-Inertia': 'true' } })
+      for (const [provider, currentPage] of [
+        [undefined, 17],
+        [metadata(), 'current'],
+        [async (page) => new ScrollMetadata('cursor', 'before', null, `custom-${page.data[0].id()}`), 'custom-17'],
+      ]) {
+        const pages = new Hono().use(createInertiaMiddleware({ view: ({ body }) => body }))
+        pages.get('/', (ctx) =>
+          current(ctx).render('Scroll', { posts: Inertia.scroll(paginator, undefined, provider) }),
+        )
+        const response = await pages.request('/', { headers: { 'X-Inertia': 'true' } })
         assert.equal(response.status, 200)
         const page = await response.json()
         assert.deepEqual(page.props.posts, { data: [{ id: 17 }] })
         assert.deepEqual(page.scrollProps.posts, {
           ...pagination,
-          currentPage: explicit ? 'current' : 17,
+          currentPage,
           reset: false,
         })
       }

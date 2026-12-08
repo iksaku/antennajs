@@ -65,6 +65,10 @@ export class ScrollProp<TValue extends InertiaPrimitive> extends MergeableProp {
 
     const value = await this.resolve()
 
+    if (this._metadata) {
+      return this._metadata(value)
+    }
+
     if (value instanceof BaseScrollMetadata) {
       return value
     }
@@ -79,13 +83,9 @@ export class ScrollProp<TValue extends InertiaPrimitive> extends MergeableProp {
       return new ScrollMetadata(metadata.pageName, metadata.previousPage, metadata.nextPage, metadata.currentPage)
     }
 
-    if (!this._metadata) {
-      throw new Error(
-        'Inertia Scroll Metadata Provider was not provided. Please bring your own scroll metadata provider.',
-      )
-    }
-
-    return this._metadata(value)
+    throw new Error(
+      'Inertia Scroll Metadata Provider was not provided. Please bring your own scroll metadata provider.',
+    )
   }
 
   public async metadata(): Promise<InertiaScrollMetadata> {
