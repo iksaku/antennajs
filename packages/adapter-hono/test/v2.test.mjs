@@ -152,6 +152,28 @@ for (const [format, load] of [
     assert.deepEqual((await response.json()).props, { rows: [9, 2], title: 'Feed' })
   })
 
+  test(`${format}: rows and scroll metadata use one paginator per visit with a props provider`, async () => {
+    for (const number of [11, 22]) {
+      const request = new Request(`https://example.test/feed?page=${number}`, { headers })
+      let loads = 0
+      const posts = Core.scroll(
+        () => {
+          loads++
+          return { data: [number] }
+        },
+        'data',
+        ({ data }) => new ScrollMetadata('page', null, null, data[0]),
+      )
+      const response = await new Core()
+        .render(request, 'Feed', { posts })
+        .with({ toInertiaProperties: () => ({ title: 'Feed' }) })
+      const page = await response.json()
+      assert.deepEqual(page.props, { posts: { data: [number] }, title: 'Feed' })
+      assert.equal(page.scrollProps.posts.currentPage, number)
+      assert.equal(loads, 1)
+    }
+  })
+
   for (const entry of ['@antennajs/adapter-hono', '@antennajs/adapter-hono/async']) {
     const { Inertia, Middleware, createInertiaMiddleware } = await load(entry)
 
@@ -772,7 +794,6 @@ for (const [format, load] of [
         return this.metadata
       }
     }
-    const shared = Core.scroll({ data: [{ id: 17 }] }, undefined, metadata())
     const scrollCases = {
       instance: () => Inertia.scroll({ data: [{ id: 17 }] }, 'data', metadata()),
       callback: () => Inertia.scroll({ data: [{ id: 17 }] }, 'data', () => metadata()),
@@ -781,7 +802,7 @@ for (const [format, load] of [
       value: () => Inertia.scroll(metadata()),
       providerInstance: () => Inertia.scroll(new ScrollPage(metadata())),
       providerObject: () => Inertia.scroll(new ScrollPage(pagination)),
-      coreProp: () => shared,
+      coreProp: () => Core.scroll({ data: [{ id: 17 }] }, undefined, metadata()),
     }
     app.get('/scroll/:kind', (ctx) => current(ctx).render('Scroll', { posts: scrollCases[ctx.req.param('kind')]() }))
 
