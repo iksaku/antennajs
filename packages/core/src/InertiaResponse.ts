@@ -1,5 +1,5 @@
 import { isFunction, isPlainObject, mapValues, merge, omit, omitBy, pick, pickBy, uniq } from 'es-toolkit'
-import { castArray, omit as omitDeep, pick as pickDeep, set } from 'es-toolkit/compat'
+import { castArray, omit as omitDeep, pick as pickDeep, set, setWith } from 'es-toolkit/compat'
 import { encode } from 'html-entities'
 import type { Arrayable, Promisable } from 'type-fest'
 import { PropertyContext, RenderContext } from './context'
@@ -262,6 +262,7 @@ export class InertiaResponse implements PromiseLike<Response> {
     props: T,
     unpackDotProps = true,
   ): Promise<T> {
+    const resolved = (Array.isArray(props) ? [] : {}) as T
     const entries = Array.isArray(props) ? props.entries() : Object.entries(props)
 
     for (let [key, value] of entries) {
@@ -278,17 +279,18 @@ export class InertiaResponse implements PromiseLike<Response> {
       }
 
       if (unpackDotProps && typeof key === 'string' && key.includes('.')) {
-        // Deeply assign dot-notation property
-        set(props, key, value)
-
-        // Delete full dot-notation key
-        delete props[key]
+        const path = key.split('.')
+        if (path.includes('__proto__')) continue
+        // Only descend into prop containers, never a class instance or an inherited method.
+        setWith(resolved, path, value, (branch) => {
+          if (branch !== undefined && !Array.isArray(branch) && !isPlainObject(branch)) return {}
+        })
       } else {
-        props[key] = value
+        resolved[key] = value
       }
     }
 
-    return props
+    return resolved
   }
 
   protected resolveOnly(props: InertiaSharedProps): InertiaSharedProps {

@@ -132,6 +132,31 @@ for (const [format, load] of [
     assert.equal((await (await inertia.render(request, 'Orders')).json()).url, '/orders/?tag=a%2Fb&tag=c+d')
   })
 
+  test(`${format}: dotted object keys expand into page props without changing shared data`, async () => {
+    const inertia = new Core()
+    inertia.share('auth.user.name', 'Ada')
+    inertia.share({ 'auth.user.permissions': () => ({ 'posts.edit': true }) })
+
+    const request = new Request('https://example.test/', { headers })
+    const page = await (await inertia.render(request, 'Profile', { 'auth.team': 'Design' })).json()
+    assert.deepEqual(page.props, {
+      auth: { user: { name: 'Ada', permissions: { 'posts.edit': true } }, team: 'Design' },
+    })
+    assert.deepEqual(inertia.getShared('auth'), { user: { name: 'Ada' } })
+  })
+
+  test(`${format}: a dotted page prop replaces a class instance without changing the original`, async () => {
+    class Account {
+      name = 'Ada'
+    }
+    const account = new Account()
+    const request = new Request('https://example.test/', { headers })
+    const response = await new Core().render(request, 'Profile', { account, 'account.plan': 'pro' })
+
+    assert.deepEqual((await response.json()).props, { account: { plan: 'pro' } })
+    assert.deepEqual({ ...account }, { name: 'Ada' })
+  })
+
   test(`${format}: class providers compose with existing page props`, async () => {
     class Rows {
       #ids = [9, 2]
