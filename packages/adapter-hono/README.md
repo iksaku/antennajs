@@ -181,6 +181,8 @@ createInertiaMiddleware({
 
 Register your session middleware before Inertia. Load the session before
 `await next()` and save it afterwards, including when the handler redirects.
+If requests can write to the same session at the same time, coordinate them in
+your application or session middleware to prevent lost flash data.
 
 ### Validation errors
 
