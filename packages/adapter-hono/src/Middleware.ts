@@ -137,7 +137,7 @@ export abstract class Middleware {
   public onEmptyResponse(request: HonoRequest, _response: Response): Response {
     const referer = request.header('referer')
     const origin = new URL(request.url).origin
-    let location = request.url
+    let location = origin
 
     if (referer) {
       const url = new URL(referer, origin)

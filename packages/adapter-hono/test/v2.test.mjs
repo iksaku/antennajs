@@ -306,12 +306,14 @@ for (const [format, load] of [
       assert.equal(visit.headers.get('Location'), referer)
     })
 
-    test(`${format} ${entry}: an empty Inertia response resolves a relative Referer from the request origin`, async () => {
+    test(`${format} ${entry}: an empty Inertia response redirects to the Referer or the site root`, async () => {
       const origin = 'https://store.test:8443'
       const app = new Hono().use(createInertiaMiddleware({ view: ({ body }) => body }))
       app.on(['GET', 'PUT'], '/orders/42/save', (ctx) => ctx.body(null, 200))
 
       for (const [method, referer, status, location] of [
+        ['GET', undefined, 302, origin],
+        ['PUT', '', 303, origin],
         ['GET', '/edit?tag=a%2Fb&tag=c+d', 302, `${origin}/edit?tag=a%2Fb&tag=c+d`],
         ['PUT', 'forms/edit?step=2', 303, `${origin}/forms/edit?step=2`],
         ['GET', '/', 302, origin],
@@ -323,7 +325,7 @@ for (const [format, load] of [
       ]) {
         const response = await app.request(`${origin}/orders/42/save?draft=1`, {
           method,
-          headers: { 'X-Inertia': 'true', Referer: referer },
+          headers: { 'X-Inertia': 'true', ...(referer !== undefined && { Referer: referer }) },
         })
         assert.equal(response.status, status, referer)
         assert.equal(response.headers.get('Location'), location, referer)
