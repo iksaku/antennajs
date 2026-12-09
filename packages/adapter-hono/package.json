@@ -35,8 +35,7 @@
   "scripts": {
     "dev": "NODE_ENV=development vite build --mode development --watch",
     "build": "rm -rf dist && vite build && tsc --emitDeclarationOnly",
-    "test": "tsc --noEmit --strict --target ESNext --module ESNext --moduleResolution bundler test/routes.ts && node --test test/*.test.mjs",
-    "prepublishOnly": "pnpm build"
+    "test": "tsc --noEmit --strict --target ESNext --module ESNext --moduleResolution bundler test/routes.ts && node --test test/*.test.mjs"
   },
   "dependencies": {
     "@antennajs/core": "workspace:^",
