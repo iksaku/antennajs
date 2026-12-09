@@ -95,8 +95,8 @@ export abstract class Middleware {
       ctx.set('Inertia', inertia)
       await next()
 
+      ctx.header('Vary', Header.INERTIA)
       let response = ctx.res
-      response.headers.set('Vary', Header.INERTIA)
 
       // Laravel treats these statuses as redirects, including for non-Inertia visits.
       if ([201, 301, 302, 303, 307, 308].includes(response.status)) this.reflash(inertia)
