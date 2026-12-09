@@ -110,13 +110,24 @@ for (const [format, load] of [
     assert.deepEqual(page.props, { count: 1, title: 'Late addition' })
   })
 
+  test(`${format}: page props serialize the values of direct and nested promises`, async () => {
+    const request = new Request('https://example.test/', { headers })
+    const response = await new Core().render(request, 'Profile', {
+      user: Promise.resolve({ id: 7 }),
+      // biome-ignore lint/suspicious/noThenProperty: PromiseLike props need not be native promises.
+      team: { name: { then: (resolve) => resolve('Ops') } },
+      badges: Core.always(() => [Promise.resolve(0)]),
+    })
+    assert.deepEqual((await response.json()).props, { user: { id: 7 }, team: { name: 'Ops' }, badges: [0] })
+  })
+
   test(`${format}: then() forwards the original render error to its rejection callback`, async () => {
     const failure = new Error('Count unavailable')
-    const render = new Core().render(new Request('https://example.test/', { headers }), 'Home', {
-      count: () => Promise.reject(failure),
-    })
-    const error = await render.then(undefined, (err) => err)
-    assert.equal(error, failure)
+    for (const count of [Promise.reject(failure), () => Promise.reject(failure)]) {
+      const render = new Core().render(new Request('https://example.test/', { headers }), 'Home', { count })
+      const error = await render.then(undefined, (err) => err)
+      assert.equal(error, failure)
+    }
   })
 
   test(`${format}: each page uses the URL resolver selected at render time`, async () => {
@@ -228,7 +239,7 @@ for (const [format, load] of [
           name: 'TypeError',
           message: /Hono supplies the request/,
         })
-        return inertia.render('Home', { id: 7 })
+        return inertia.render('Home', { id: Promise.resolve(7) })
       })
 
       const page = await (await app.request('/context?page=2', { headers })).json()
