@@ -7,27 +7,26 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   test:
     permissions:
       contents: read
     uses: ./.github/workflows/test.yml
 
-  version:
-    if: github.ref_protected
+  release:
+    needs: test
+    if: github.repository == 'iksaku/antennajs' && github.ref_protected
+    concurrency: release-${{ github.ref }}
+    environment: npm
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
-    outputs:
-      has_changesets: ${{ steps.changesets.outputs.hasChangesets }}
+      id-token: write
     steps:
       - uses: actions/checkout@v6
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
@@ -37,43 +36,15 @@ jobs:
       - uses: pnpm/action-setup@v6
         with:
           run_install: false
+      - run: npm install --global npm@11.21.3
       - run: pnpm install --frozen-lockfile
+      - run: pnpm build
       - uses: changesets/action@v1 # for Changesets CLI v2
-        id: changesets
         with:
           version: pnpm run version-packages
+          publish: pnpm run release
           title: 'Release packages'
           commit: 'chore: version packages'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  publish:
-    needs: [test, version]
-    if: needs.version.outputs.has_changesets == 'false'
-    environment: npm
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      id-token: write
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - uses: pnpm/action-setup@v6
-        with:
-          run_install: false
-      # pnpm 10 packs the packages, then delegates the upload to this npm CLI.
-      - run: npm install --global npm@11.21.3
-      - run: node --version && npm --version && pnpm --version
-      - run: pnpm install --frozen-lockfile
-      - run: node .github/check-release-channel.mjs --publish
-      - uses: changesets/action@v1 # for Changesets CLI v2
-        with:
-          publish: pnpm run release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           npm_config_registry: https://registry.npmjs.org
