@@ -306,6 +306,30 @@ for (const [format, load] of [
       assert.equal(visit.headers.get('Location'), referer)
     })
 
+    test(`${format} ${entry}: an empty Inertia response resolves a relative Referer from the request origin`, async () => {
+      const origin = 'https://store.test:8443'
+      const app = new Hono().use(createInertiaMiddleware({ view: ({ body }) => body }))
+      app.on(['GET', 'PUT'], '/orders/42/save', (ctx) => ctx.body(null, 200))
+
+      for (const [method, referer, status, location] of [
+        ['GET', '/edit?tag=a%2Fb&tag=c+d', 302, `${origin}/edit?tag=a%2Fb&tag=c+d`],
+        ['PUT', 'forms/edit?step=2', 303, `${origin}/forms/edit?step=2`],
+        ['GET', '/', 302, origin],
+        ['GET', '?tab=1', 302, `${origin}?tab=1`],
+        ['GET', '/edit/', 302, `${origin}/edit`],
+        ['GET', 'forms/edit///?next=/checkout/', 302, `${origin}/forms/edit?next=/checkout/`],
+        ['GET', `${origin}/edit/`, 302, `${origin}/edit/`],
+        ['GET', '//other.test/edit/', 302, 'https://other.test/edit/'],
+      ]) {
+        const response = await app.request(`${origin}/orders/42/save?draft=1`, {
+          method,
+          headers: { 'X-Inertia': 'true', Referer: referer },
+        })
+        assert.equal(response.status, status, referer)
+        assert.equal(response.headers.get('Location'), location, referer)
+      }
+    })
+
     test(`${format} ${entry}: an empty-response override can reject a visit instead of redirecting`, async () => {
       const error = new Error('Empty Inertia response')
       const app = new Hono().use(
