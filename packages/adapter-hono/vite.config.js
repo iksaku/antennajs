@@ -13,7 +13,7 @@ export default defineConfig({
       formats: ['es', 'cjs'],
     },
     rollupOptions: {
-      external: ['node:async_hooks'],
+      external: ['node:async_hooks', '@antennajs/core', '@antennajs/core/util'],
     },
   },
 })

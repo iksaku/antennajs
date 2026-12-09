@@ -4,8 +4,6 @@ import type { InertiaPrimitive } from '../types'
 export abstract class BaseProp {
   private _ignoreFirstLoad = false
 
-  protected constructor() {}
-
   /**
    * @see {@link https://inertiajs.com/partial-reloads#lazy-data-evaluation}
    */

@@ -1,3 +1,4 @@
+import { get } from 'es-toolkit/compat'
 import type { Promisable } from 'type-fest'
 import { BaseScrollMetadata, ScrollMetadata } from '../scroll'
 import { Header } from '../support'
@@ -20,6 +21,7 @@ import { MergeableProp } from './MergeableProp'
  */
 export class ScrollProp<TValue extends InertiaPrimitive> extends MergeableProp {
   protected _resolved: Promisable<TValue> = undefined
+  protected _deferGroup?: string
 
   public constructor(
     protected value: MaybeResolvable<TValue>,
@@ -30,14 +32,30 @@ export class ScrollProp<TValue extends InertiaPrimitive> extends MergeableProp {
     this._merge = true
   }
 
-  public configureMergeIntent(request: Request): this {
-    if (!this.wrapper) {
-      return this
+  public defer(group = 'default'): this {
+    this._deferGroup = group
+    return this
+  }
+
+  public shouldDefer(): boolean {
+    return this._deferGroup !== undefined
+  }
+
+  public group(): string {
+    return this._deferGroup ?? 'default'
+  }
+
+  public configureMergeIntent(request: Request, resolved: unknown = this.value): this {
+    const wrapper = this.wrapper ?? (Array.isArray(get(resolved, 'data')) ? 'data' : undefined)
+    // A shared prop can be visited in both directions. Replace only its scroll path.
+    if (wrapper) {
+      this._appendsAtPaths = this._appendsAtPaths.filter((path) => path !== wrapper)
+      this._prependsAtPaths = this._prependsAtPaths.filter((path) => path !== wrapper)
     }
 
     return request.headers.get(Header.INERTIA_INFINITE_SCROLL_MERGE_INTENT) === 'prepend'
-      ? this.prepend(this.wrapper)
-      : this.append(this.wrapper)
+      ? this.prepend(wrapper || true)
+      : this.append(wrapper || true)
   }
 
   protected async resolveMetadataProvider(): Promise<BaseScrollMetadata> {
@@ -46,6 +64,10 @@ export class ScrollProp<TValue extends InertiaPrimitive> extends MergeableProp {
     }
 
     const value = await this.resolve()
+
+    if (this._metadata) {
+      return this._metadata(value)
+    }
 
     if (value instanceof BaseScrollMetadata) {
       return value
@@ -61,13 +83,9 @@ export class ScrollProp<TValue extends InertiaPrimitive> extends MergeableProp {
       return new ScrollMetadata(metadata.pageName, metadata.previousPage, metadata.nextPage, metadata.currentPage)
     }
 
-    if (!this._metadata) {
-      throw new Error(
-        'Inertia Scroll Metadata Provider was not provided. Please bring your own scroll metadata provider.',
-      )
-    }
-
-    return this._metadata(value)
+    throw new Error(
+      'Inertia Scroll Metadata Provider was not provided. Please bring your own scroll metadata provider.',
+    )
   }
 
   public async metadata(): Promise<InertiaScrollMetadata> {

@@ -8,7 +8,13 @@ on:
 permissions: {}
 
 jobs:
+  test:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.yml
+
   release:
+    needs: test
     if: github.repository == 'iksaku/antennajs' && github.ref_protected
     concurrency: release-${{ github.ref }}
     environment: npm
@@ -18,22 +24,22 @@ jobs:
       pull-requests: write
       id-token: write
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: actions/setup-node@v6
         with:
           node-version: '24'
           package-manager-cache: false
       - run: node .github/check-release-channel.mjs
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: pnpm/action-setup@v6
         with:
           run_install: false
       - run: npm install --global npm@11.21.3
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1.9.0, for Changesets v2
+      - uses: changesets/action@v1 # for Changesets CLI v2
         with:
           version: pnpm run version-packages
           publish: pnpm run release

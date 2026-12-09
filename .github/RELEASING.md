@@ -23,7 +23,8 @@ notes, it checks npm and publishes only missing versions for the branch's channe
 3. In [Settings → Actions → General](https://github.com/iksaku/antennajs/settings/actions),
    enable Actions and **Allow GitHub Actions to create and approve pull requests**.
    If using an allowlist, permit `actions/checkout`, `actions/setup-node`,
-   `pnpm/action-setup`, and `changesets/action`. Keep GitHub-hosted runners.
+   `pnpm/action-setup`, and `changesets/action` by locked commit or action-name
+   wildcard; tag-only entries do not match locked workflows. Keep GitHub-hosted runners.
    The bot needs to write its `changeset-release/*` branches and release tags,
    not directly to either protected branch. Keep required checks compatible
    with bot-created PRs; don't require the push-only Release workflow on a PR.
@@ -41,11 +42,19 @@ notes, it checks npm and publishes only missing versions for the branch's channe
 
 ## Release, promote, and sync
 
+Pull requests run `pnpm test`. On pushes to `main` or `next`, the Release
+workflow runs the same tests for the pushed commit. Changesets can open a
+version PR or publish packages only after those tests pass.
+
+Both workflows use major action tags. GitHub runs the commits recorded in
+[actions.lock](workflows/actions.lock). With the [GitHub CLI extension](https://github.com/github/gh-actions-lock),
+run `gh actions-lock --no-narrow` after changing action references. To update
+existing pins within their major versions, add `--relock` and review the diff.
+
 - **Stable:** Include a CLI-generated Changeset (`pnpm exec changeset`) with
   changes to a published package. Review and merge the bot's **Release packages**
   PR into `main` when ready. The workflow builds and publishes missing versions
-  and creates package tags and GitHub releases. Once PR #3's tests are available,
-  require its `pnpm test` before `changeset publish`.
+  and creates package tags and GitHub releases.
 - **Beta:** Base `next` on `main`. Open a PR into `next` with the state generated
   by `pnpm exec changeset pre enter beta`. Feature PRs target `next` and include
   normal Changesets. Review the bot's release PR into `next`; merging it can

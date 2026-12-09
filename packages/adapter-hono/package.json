@@ -35,15 +35,16 @@
   "scripts": {
     "dev": "NODE_ENV=development vite build --mode development --watch",
     "build": "rm -rf dist && vite build && tsc --emitDeclarationOnly",
+    "test": "tsc --noEmit --strict --target ESNext --module ESNext --moduleResolution bundler test/routes.ts && node --test test/*.test.mjs",
     "prepublishOnly": "pnpm build"
   },
   "dependencies": {
-    "@antennajs/core": "workspace:^"
+    "@antennajs/core": "workspace:^",
+    "type-fest": "^4.41.0"
   },
   "devDependencies": {
     "@types/node": "^24.7.2",
     "hono": "^4.9.12",
-    "type-fest": "^5.1.0",
     "typescript": "^5.9.3",
     "vite": "^6.4.0"
   }

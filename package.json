@@ -8,6 +8,7 @@
   },
   "scripts": {
     "build": "pnpm -r --filter='./packages/*' run build",
+    "test": "pnpm build && pnpm --filter @antennajs/adapter-hono test",
     "version-packages": "changeset version && pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts",
     "release": "node .github/check-release-channel.mjs --publish && changeset publish"
   },
