@@ -9,7 +9,7 @@
   "scripts": {
     "build": "pnpm -r --filter='./packages/*' run build",
     "version-packages": "changeset version && pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts",
-    "release": "pnpm build && changeset publish"
+    "release": "node .github/check-release-channel.mjs --publish && changeset publish"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.2.6",

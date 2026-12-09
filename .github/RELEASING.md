@@ -1,8 +1,10 @@
 # Release from protected branches
 
 `main` publishes stable versions to npm `latest`. `next` publishes prereleases
-to `beta` or `rc`. Pushes to those protected branches run Changesets; opening a
-PR, pushing a feature branch, or creating a Git tag does not publish anything.
+to `beta` or `rc`, as selected in `.changeset/pre.json`. Every push to either
+protected branch builds the packages. With pending release notes, Changesets
+opens or updates a PR containing version bumps and changelogs. With no pending
+notes, it checks npm and publishes only missing versions for the branch's channel.
 
 ## Configure GitHub and npm before merging the workflow
 
@@ -59,10 +61,9 @@ PR, pushing a feature branch, or creating a Git tag does not publish anything.
   when ready to publish stable. Active prerelease state is rejected on `main`.
 - **Sync:** Bring `main` back into `next` through a PR, reconciling prerelease
   state. After graduation, include `pre enter beta` to start the next cycle.
-  If `next` has no active beta/RC state it stops. A sync does not invent a new
-  version: pending Changesets can update a release PR; otherwise Changesets
-  skips published versions and may retry an unpublished version matching the
-  channel. This also applies to admin merges. Never use `--force` to retry.
+  A sync does not create a version bump. If both versions are already on npm,
+  Changesets uploads nothing. A later push can retry a missing release for the
+  active channel; do not use `--force`.
 
 Before publishing, the workflow checks public workspace versions against npm.
 It refuses wrong-channel candidates and aborts if the registry cannot confirm
