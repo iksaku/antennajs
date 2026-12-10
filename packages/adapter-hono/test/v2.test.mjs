@@ -110,6 +110,28 @@ for (const [format, load] of [
     assert.deepEqual(page.props, { count: 1, title: 'Late addition' })
   })
 
+  test(`${format}: with() replaces top-level props and view data without changing shared data`, async () => {
+    const nav = { links: ['home', 'about'] }
+    const meta = { title: 'Users', tags: ['a', 'b'] }
+    const inertia = new Core()
+    inertia.share('nav', nav)
+    inertia.setView(({ data }) => JSON.stringify(data))
+
+    const render = (request) =>
+      inertia
+        .render(request, 'Users', { tags: ['a', 'b', 'c'] })
+        .with({ nav: { links: ['admin'] }, tags: ['x'] })
+        .withViewData({ meta })
+        .withViewData({ meta: { tags: ['x'] } })
+
+    const page = await (await render(new Request('https://example.test/', { headers }))).json()
+    assert.deepEqual(page.props, { nav: { links: ['admin'] }, tags: ['x'] })
+    const html = await (await render(new Request('https://example.test/'))).text()
+    assert.deepEqual(JSON.parse(html), { meta: { tags: ['x'] } })
+    assert.deepEqual(nav, { links: ['home', 'about'] })
+    assert.deepEqual(meta, { title: 'Users', tags: ['a', 'b'] })
+  })
+
   test(`${format}: then() forwards the original render error to its rejection callback`, async () => {
     const failure = new Error('Count unavailable')
     const render = new Core().render(new Request('https://example.test/', { headers }), 'Home', {
