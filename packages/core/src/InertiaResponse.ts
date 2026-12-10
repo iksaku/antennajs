@@ -75,7 +75,7 @@ export class InertiaResponse implements PromiseLike<Response> {
     } else if (providesInertiaProperties(key)) {
       this._inertiaPropsProviders.push(key)
     } else if (isPlainObject(key)) {
-      this._props = merge(this._props, key)
+      this._props = { ...this._props, ...key }
     }
 
     return this
@@ -92,7 +92,7 @@ export class InertiaResponse implements PromiseLike<Response> {
     if (typeof key === 'string') {
       set(this._viewData, key, value)
     } else if (isPlainObject(key)) {
-      this._viewData = merge(this._viewData, key)
+      this._viewData = { ...this._viewData, ...key }
     }
 
     return this
