@@ -1,5 +1,13 @@
 # @antennajs/adapter-hono
 
+## 2.1.1
+
+### Patch Changes
+
+- af876a1: Pin the Hono adapter to the exact core version it was released with.
+- Updated dependencies [46ebf60]
+  - @antennajs/core@2.1.1
+
 ## 2.1.0
 
 ### Minor Changes
