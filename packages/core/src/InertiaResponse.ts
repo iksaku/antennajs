@@ -1,5 +1,5 @@
 import { isFunction, isPlainObject, mapValues, merge, omit, omitBy, pick, pickBy, uniq } from 'es-toolkit'
-import { castArray, omit as omitDeep, pick as pickDeep, set, setWith } from 'es-toolkit/compat'
+import { castArray, omit as omitDeep, pick as pickDeep, setWith } from 'es-toolkit/compat'
 import { encode } from 'html-entities'
 import type { Arrayable, Promisable } from 'type-fest'
 import { PropertyContext, RenderContext } from './context'
@@ -25,6 +25,14 @@ import {
   providesInertiaProperties,
   providesInertiaScrollMetadata,
 } from './util'
+
+// Copy each prop container on the dotted path, so shared and caller-owned objects stay untouched.
+function setOnCopies(target: Record<string, unknown>, key: string, value: unknown): void {
+  setWith(target, key, value, (branch) => {
+    if (Array.isArray(branch)) return [...branch]
+    if (isPlainObject(branch)) return { ...branch }
+  })
+}
 
 export type ThenableInertiaResponse = PromiseLike<Response> & Omit<InertiaResponse, 'then'>
 
@@ -71,7 +79,7 @@ export class InertiaResponse implements PromiseLike<Response> {
   public with(key: string, value: unknown): ThenableInertiaResponse
   public with(key: string | InertiaSharedProps | PropsProvider, value: unknown = undefined): ThenableInertiaResponse {
     if (typeof key === 'string') {
-      set(this._props, key, value)
+      setOnCopies(this._props, key, value)
     } else if (providesInertiaProperties(key)) {
       this._inertiaPropsProviders.push(key)
     } else if (isPlainObject(key)) {
@@ -90,7 +98,7 @@ export class InertiaResponse implements PromiseLike<Response> {
   public withViewData(key: string, value: unknown): ThenableInertiaResponse
   public withViewData(key: string | Record<string, unknown>, value: unknown = undefined): ThenableInertiaResponse {
     if (typeof key === 'string') {
-      set(this._viewData, key, value)
+      setOnCopies(this._viewData, key, value)
     } else if (isPlainObject(key)) {
       this._viewData = { ...this._viewData, ...key }
     }
