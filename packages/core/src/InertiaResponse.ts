@@ -91,7 +91,7 @@ export class InertiaResponse implements PromiseLike<Response> {
   public withViewData(key: string, value: unknown): ThenableInertiaResponse
   public withViewData(key: string | Record<string, unknown>, value: unknown = undefined): ThenableInertiaResponse {
     if (typeof key === 'string') {
-      set(this._viewData, key, value)
+      this._viewData = { ...this._viewData, [key]: value }
     } else if (isPlainObject(key)) {
       this._viewData = { ...this._viewData, ...key }
     }

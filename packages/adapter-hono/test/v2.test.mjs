@@ -253,6 +253,26 @@ for (const [format, load] of [
       }
     })
 
+    test(`${format} ${entry}: the root view receives dotted and bracketed keys literally`, async () => {
+      const view = ({ data }) => JSON.stringify(data)
+      const withData = (page) =>
+        page
+          .withViewData({ site: { name: 'Main' } })
+          .withViewData('site.name', 'Docs')
+          .withViewData('sections[0]', 'Intro')
+
+      let response
+      if (entry === '@antennajs/core') {
+        response = await withData(new Core().render(new Request('https://example.test/'), 'Home')).view(view)
+      } else {
+        const app = new Hono().use(createInertiaMiddleware({ view }))
+        app.get('/', (ctx) => withData((entry.endsWith('/async') ? Inertia : ctx.var.Inertia).render('Home')))
+        response = await app.request('/')
+      }
+
+      assert.deepEqual(await response.json(), { site: { name: 'Main' }, 'site.name': 'Docs', 'sections[0]': 'Intro' })
+    })
+
     if (entry === '@antennajs/core') continue
 
     test(`${format} ${entry}: render uses only the middleware request`, async () => {
