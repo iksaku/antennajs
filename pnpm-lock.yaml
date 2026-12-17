@@ -27,7 +27,7 @@ importers:
   packages/adapter-hono:
     dependencies:
       '@antennajs/core':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../core
       type-fest:
         specifier: ^4.41.0
