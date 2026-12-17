@@ -27,14 +27,6 @@ import {
   providesInertiaScrollMetadata,
 } from './util'
 
-// Copy each prop container on the dotted path, so shared and caller-owned objects stay untouched.
-function setOnCopies(target: Record<string, unknown>, key: string, value: unknown): void {
-  setWith(target, key, value, (branch) => {
-    if (Array.isArray(branch)) return [...branch]
-    if (isPlainObject(branch)) return { ...branch }
-  })
-}
-
 export type ThenableInertiaResponse = PromiseLike<Response> & Omit<InertiaResponse, 'then'>
 
 // with() reads the provider's result; it doesn't choose a return type for the caller.
@@ -80,7 +72,11 @@ export class InertiaResponse implements PromiseLike<Response> {
   public with(key: string, value: unknown): ThenableInertiaResponse
   public with(key: string | InertiaSharedProps | PropsProvider, value: unknown = undefined): ThenableInertiaResponse {
     if (typeof key === 'string') {
-      setOnCopies(this._props, key, value)
+      // Copy only the path being changed so this page doesn't mutate shared or caller-owned props.
+      setWith(this._props, key, value, (branch) => {
+        if (Array.isArray(branch)) return [...branch]
+        if (isPlainObject(branch)) return { ...branch }
+      })
     } else if (providesInertiaProperties(key)) {
       this._inertiaPropsProviders.push(key)
     } else if (isPlainObject(key)) {
