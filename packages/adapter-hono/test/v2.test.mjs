@@ -217,10 +217,12 @@ for (const [format, load] of [
       const address = 'https://example.test/'
       const external = 'https://billing.test/pay?invoice=a%2Fb#details'
       for (const target of ['/orders?tab=open#latest', external, new URL(external)]) {
-        const ordinary = Inertia.location(new Request(address), target)
-        assert.equal(ordinary.status, 302)
-        assert.equal(ordinary.headers.get('Location'), String(target))
-        assert.equal(ordinary.headers.has('X-Inertia-Location'), false)
+        for (const ordinaryHeaders of [{}, { 'X-Inertia': '' }]) {
+          const ordinary = Inertia.location(new Request(address, { headers: ordinaryHeaders }), target)
+          assert.equal(ordinary.status, 302)
+          assert.equal(ordinary.headers.get('Location'), String(target))
+          assert.equal(ordinary.headers.has('X-Inertia-Location'), false)
+        }
 
         const visit = Inertia.location(new Request(address, { headers }), target)
         assert.equal(visit.status, 409)

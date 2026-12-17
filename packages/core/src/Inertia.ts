@@ -175,7 +175,7 @@ export class Inertia {
       url = url.href
     }
 
-    if (request.headers.has(Header.INERTIA)) {
+    if (request.headers.get(Header.INERTIA)) {
       return new Response('', {
         status: 409,
         headers: {
