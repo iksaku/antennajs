@@ -1,5 +1,5 @@
 import { isFunction, isPlainObject, mapValues, merge, omit, omitBy, pick, pickBy, uniq } from 'es-toolkit'
-import { castArray, omit as omitDeep, pick as pickDeep, set, setWith } from 'es-toolkit/compat'
+import { castArray, omit as omitDeep, pick as pickDeep, setWith } from 'es-toolkit/compat'
 import { encode } from 'html-entities'
 import type { Arrayable, Promisable } from 'type-fest'
 import { PropertyContext, RenderContext } from './context'
@@ -72,7 +72,11 @@ export class InertiaResponse implements PromiseLike<Response> {
   public with(key: string, value: unknown): ThenableInertiaResponse
   public with(key: string | InertiaSharedProps | PropsProvider, value: unknown = undefined): ThenableInertiaResponse {
     if (typeof key === 'string') {
-      set(this._props, key, value)
+      // Copy only the path being changed so this page doesn't mutate shared or caller-owned props.
+      setWith(this._props, key, value, (branch) => {
+        if (Array.isArray(branch)) return [...branch]
+        if (isPlainObject(branch)) return { ...branch }
+      })
     } else if (providesInertiaProperties(key)) {
       this._inertiaPropsProviders.push(key)
     } else if (isPlainObject(key)) {

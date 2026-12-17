@@ -143,6 +143,35 @@ for (const [format, load] of [
     assert.deepEqual(meta, { title: 'Users', tags: ['a', 'b'] })
   })
 
+  test(`${format}: dotted with() keys leave shared and caller-owned objects unchanged`, async () => {
+    const auth = { user: null, roles: ['guest'] }
+    const filters = { search: '' }
+    const meta = { title: 'Users' }
+    const inertia = new Core()
+    inertia.share('auth', auth)
+    inertia.setView(({ data }) => JSON.stringify(data))
+
+    const render = (request) =>
+      inertia
+        .render(request, 'Users', { filters })
+        .with('auth.user', { name: 'Ada' })
+        .with('auth.roles.0', 'admin')
+        .with('filters.search', 'ada')
+        .withViewData({ meta })
+        .withViewData('meta.title', 'Ada')
+
+    const page = await (await render(new Request('https://example.test/', { headers }))).json()
+    assert.deepEqual(page.props, { auth: { user: { name: 'Ada' }, roles: ['admin'] }, filters: { search: 'ada' } })
+    const html = await (await render(new Request('https://example.test/'))).text()
+    assert.deepEqual(JSON.parse(html), { meta: { title: 'Users' }, 'meta.title': 'Ada' })
+    assert.deepEqual(auth, { user: null, roles: ['guest'] })
+    assert.deepEqual(filters, { search: '' })
+    assert.deepEqual(meta, { title: 'Users' })
+
+    const next = await (await inertia.render(new Request('https://example.test/', { headers }), 'Home')).json()
+    assert.deepEqual(next.props, { auth: { user: null, roles: ['guest'] } })
+  })
+
   test(`${format}: then() forwards the original render error to its rejection callback`, async () => {
     const failure = new Error('Count unavailable')
     for (const count of [Promise.reject(failure), () => Promise.reject(failure)]) {
