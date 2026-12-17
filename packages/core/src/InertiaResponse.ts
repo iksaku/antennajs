@@ -20,6 +20,7 @@ import type {
 import {
   castsToArray,
   castsToInertiaProperty,
+  isPromiseLike,
   objectGroupBy,
   objectPartition,
   providesInertiaProperties,
@@ -98,7 +99,7 @@ export class InertiaResponse implements PromiseLike<Response> {
   public withViewData(key: string, value: unknown): ThenableInertiaResponse
   public withViewData(key: string | Record<string, unknown>, value: unknown = undefined): ThenableInertiaResponse {
     if (typeof key === 'string') {
-      setOnCopies(this._viewData, key, value)
+      this._viewData = { ...this._viewData, [key]: value }
     } else if (isPlainObject(key)) {
       this._viewData = { ...this._viewData, ...key }
     }
@@ -282,7 +283,8 @@ export class InertiaResponse implements PromiseLike<Response> {
         value = await value.toArray()
       }
 
-      if (Array.isArray(value) || isPlainObject(value)) {
+      // Leave thenables for the instance pass; their then method is not a prop callback.
+      if ((Array.isArray(value) || isPlainObject(value)) && !isPromiseLike(value)) {
         value = await this.resolveArrayableProperties(value, false)
       }
 
@@ -328,6 +330,8 @@ export class InertiaResponse implements PromiseLike<Response> {
         value = await value()
       } else if (value instanceof BaseProp) {
         value = await value.resolve()
+      } else if (isPromiseLike(value)) {
+        value = await value
       }
 
       const paginator = props[key] instanceof ScrollProp ? value : undefined

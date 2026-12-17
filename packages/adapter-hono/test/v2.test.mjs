@@ -110,6 +110,17 @@ for (const [format, load] of [
     assert.deepEqual(page.props, { count: 1, title: 'Late addition' })
   })
 
+  test(`${format}: page props serialize the values of direct and nested promises`, async () => {
+    const request = new Request('https://example.test/', { headers })
+    const response = await new Core().render(request, 'Profile', {
+      user: Promise.resolve({ id: 7 }),
+      // biome-ignore lint/suspicious/noThenProperty: PromiseLike props need not be native promises.
+      team: { name: { then: (resolve) => resolve('Ops') } },
+      badges: Core.always(() => [Promise.resolve(0)]),
+    })
+    assert.deepEqual((await response.json()).props, { user: { id: 7 }, team: { name: 'Ops' }, badges: [0] })
+  })
+
   test(`${format}: with() replaces top-level props and view data without changing shared data`, async () => {
     const nav = { links: ['home', 'about'] }
     const meta = { title: 'Users', tags: ['a', 'b'] }
@@ -152,7 +163,7 @@ for (const [format, load] of [
     const page = await (await render(new Request('https://example.test/', { headers }))).json()
     assert.deepEqual(page.props, { auth: { user: { name: 'Ada' }, roles: ['admin'] }, filters: { search: 'ada' } })
     const html = await (await render(new Request('https://example.test/'))).text()
-    assert.deepEqual(JSON.parse(html), { meta: { title: 'Ada' } })
+    assert.deepEqual(JSON.parse(html), { meta: { title: 'Users' }, 'meta.title': 'Ada' })
     assert.deepEqual(auth, { user: null, roles: ['guest'] })
     assert.deepEqual(filters, { search: '' })
     assert.deepEqual(meta, { title: 'Users' })
@@ -163,11 +174,11 @@ for (const [format, load] of [
 
   test(`${format}: then() forwards the original render error to its rejection callback`, async () => {
     const failure = new Error('Count unavailable')
-    const render = new Core().render(new Request('https://example.test/', { headers }), 'Home', {
-      count: () => Promise.reject(failure),
-    })
-    const error = await render.then(undefined, (err) => err)
-    assert.equal(error, failure)
+    for (const count of [Promise.reject(failure), () => Promise.reject(failure)]) {
+      const render = new Core().render(new Request('https://example.test/', { headers }), 'Home', { count })
+      const error = await render.then(undefined, (err) => err)
+      assert.equal(error, failure)
+    }
   })
 
   test(`${format}: each page uses the URL resolver selected at render time`, async () => {
@@ -250,8 +261,48 @@ for (const [format, load] of [
     }
   })
 
-  for (const entry of ['@antennajs/adapter-hono', '@antennajs/adapter-hono/async']) {
+  for (const entry of ['@antennajs/core', '@antennajs/adapter-hono', '@antennajs/adapter-hono/async']) {
     const { Inertia, Middleware, createInertiaMiddleware } = await load(entry)
+
+    test(`${format} ${entry}: location keeps its target and uses the redirect header for the request`, () => {
+      const address = 'https://example.test/'
+      const external = 'https://billing.test/pay?invoice=a%2Fb#details'
+      for (const target of ['/orders?tab=open#latest', external, new URL(external)]) {
+        for (const ordinaryHeaders of [{}, { 'X-Inertia': '' }]) {
+          const ordinary = Inertia.location(new Request(address, { headers: ordinaryHeaders }), target)
+          assert.equal(ordinary.status, 302)
+          assert.equal(ordinary.headers.get('Location'), String(target))
+          assert.equal(ordinary.headers.has('X-Inertia-Location'), false)
+        }
+
+        const visit = Inertia.location(new Request(address, { headers }), target)
+        assert.equal(visit.status, 409)
+        assert.equal(visit.headers.get('X-Inertia-Location'), String(target))
+        assert.equal(visit.headers.has('Location'), false)
+      }
+    })
+
+    test(`${format} ${entry}: the root view receives dotted and bracketed keys literally`, async () => {
+      const view = ({ data }) => JSON.stringify(data)
+      const withData = (page) =>
+        page
+          .withViewData({ site: { name: 'Main' } })
+          .withViewData('site.name', 'Docs')
+          .withViewData('sections[0]', 'Intro')
+
+      let response
+      if (entry === '@antennajs/core') {
+        response = await withData(new Core().render(new Request('https://example.test/'), 'Home')).view(view)
+      } else {
+        const app = new Hono().use(createInertiaMiddleware({ view }))
+        app.get('/', (ctx) => withData((entry.endsWith('/async') ? Inertia : ctx.var.Inertia).render('Home')))
+        response = await app.request('/')
+      }
+
+      assert.deepEqual(await response.json(), { site: { name: 'Main' }, 'site.name': 'Docs', 'sections[0]': 'Intro' })
+    })
+
+    if (entry === '@antennajs/core') continue
 
     test(`${format} ${entry}: render uses only the middleware request`, async () => {
       const app = new Hono().use(createInertiaMiddleware({ view: ({ body }) => body, version: () => 'test' }))
@@ -261,17 +312,125 @@ for (const [format, load] of [
           name: 'TypeError',
           message: /Hono supplies the request/,
         })
-        return inertia.render('Home', { id: 7 })
+        return inertia.render('Home', { id: Promise.resolve(7) })
       })
 
       const page = await (await app.request('/context?page=2', { headers })).json()
       assert.deepEqual([page.url, page.component, page.props.id], ['/context?page=2', 'Home', 7])
     })
 
-    test(`${format} ${entry}: location honors an explicit native request`, () => {
-      const redirect = Inertia.location(new Request('https://example.test/', { headers }), '/target')
-      assert.equal(redirect.status, 409)
-      assert.equal(redirect.headers.get('X-Inertia-Location'), '/target')
+    test(`${format} ${entry}: native redirects keep their location and vary by Inertia`, async () => {
+      const target = 'https://example.test/orders'
+      const app = new Hono().use(createInertiaMiddleware({ view: ({ body }) => body }))
+      app.all('/save/:status', (ctx) => Response.redirect(target, Number(ctx.req.param('status'))))
+
+      const visit = { 'X-Inertia': 'true' }
+      for (const [method, headers, from, to] of [
+        ['PUT', {}, 302, 302],
+        ['GET', visit, 302, 302],
+        ['POST', visit, 302, 302],
+        ['PUT', visit, 302, 303],
+        ['PATCH', visit, 302, 303],
+        ['DELETE', visit, 302, 303],
+        ['PUT', visit, 301, 301],
+        ['PUT', visit, 303, 303],
+        ['PUT', visit, 307, 307],
+        ['PUT', visit, 308, 308],
+      ]) {
+        const response = await app.request(`/save/${from}`, { method, headers })
+        assert.equal(response.status, to, `${method} ${from} with ${JSON.stringify(headers)}`)
+        assert.equal(response.headers.get('Location'), target)
+        assert.equal(response.headers.get('Vary'), 'X-Inertia')
+      }
+
+      const url = 'https://example.test/save/302?source=edit'
+      const stale = await app.request(url, { headers: { ...visit, 'X-Inertia-Version': 'old' } })
+      assert.equal(stale.status, 409)
+      assert.equal(stale.headers.get('X-Inertia-Location'), url)
+      assert.equal(stale.headers.has('Location'), false)
+      assert.equal(await stale.text(), '')
+    })
+
+    test(`${format} ${entry}: a route can forward a fetch response with read-only headers`, async () => {
+      const app = new Hono().use(createInertiaMiddleware({ view: ({ body }) => body }))
+      app.get('/export', () => fetch('data:application/octet-stream;base64,AP9h'))
+
+      const response = await app.request('/export', { headers: { 'X-Inertia': 'true' } })
+      assert.equal(response.status, 200)
+      assert.equal(response.headers.get('Vary'), 'X-Inertia')
+      assert.equal(response.headers.get('Content-Type'), 'application/octet-stream')
+      assert.deepEqual(new Uint8Array(await response.arrayBuffer()), Uint8Array.of(0, 255, 97))
+    })
+
+    test(`${format} ${entry}: converting a 302 preserves its relative location, body and both cookies`, async () => {
+      const location = '/orders?tab=open#latest'
+      const cookies = ['cart=cleared; Path=/', 'notice=saved; Path=/']
+      const app = new Hono().use(createInertiaMiddleware({ view: ({ body }) => body }))
+      app.patch('/save', (ctx) => ctx.body('Order saved', 302, { Location: location, 'Set-Cookie': cookies }))
+
+      const response = await app.request('/save', { method: 'PATCH', headers: { 'X-Inertia': 'true' } })
+      assert.equal(response.status, 303)
+      assert.equal(response.headers.get('Location'), location)
+      assert.deepEqual(response.headers.getSetCookie(), cookies)
+      assert.equal(await response.text(), 'Order saved')
+    })
+
+    test(`${format} ${entry}: an empty PUT redirects back only on an Inertia visit`, async () => {
+      const referer = 'https://example.test/edit?step=2'
+      const app = new Hono().use(createInertiaMiddleware({ view: ({ body }) => body }))
+      app.put('/save', (ctx) => ctx.body(null, 200))
+
+      const ordinary = await app.request('/save', { method: 'PUT', headers: { Referer: referer } })
+      assert.equal(ordinary.status, 200)
+      assert.equal(ordinary.headers.has('Location'), false)
+      assert.equal(await ordinary.text(), '')
+
+      const visit = await app.request('/save', { method: 'PUT', headers: { 'X-Inertia': 'true', Referer: referer } })
+      assert.equal(visit.status, 303)
+      assert.equal(visit.headers.get('Location'), referer)
+    })
+
+    test(`${format} ${entry}: an empty Inertia response redirects to the Referer or the site root`, async () => {
+      const origin = 'https://store.test:8443'
+      const app = new Hono().use(createInertiaMiddleware({ view: ({ body }) => body }))
+      app.on(['GET', 'PUT'], '/orders/42/save', (ctx) => ctx.body(null, 200))
+
+      for (const [method, referer, status, location] of [
+        ['GET', undefined, 302, origin],
+        ['PUT', '', 303, origin],
+        ['GET', '/edit?tag=a%2Fb&tag=c+d', 302, `${origin}/edit?tag=a%2Fb&tag=c+d`],
+        ['PUT', 'forms/edit?step=2', 303, `${origin}/forms/edit?step=2`],
+        ['GET', '/', 302, origin],
+        ['GET', '?tab=1', 302, `${origin}?tab=1`],
+        ['GET', '/edit/', 302, `${origin}/edit`],
+        ['GET', 'forms/edit///?next=/checkout/', 302, `${origin}/forms/edit?next=/checkout/`],
+        ['GET', `${origin}/edit/`, 302, `${origin}/edit/`],
+        ['GET', '//other.test/edit/', 302, 'https://other.test/edit/'],
+      ]) {
+        const response = await app.request(`${origin}/orders/42/save?draft=1`, {
+          method,
+          headers: { 'X-Inertia': 'true', ...(referer !== undefined && { Referer: referer }) },
+        })
+        assert.equal(response.status, status, referer)
+        assert.equal(response.headers.get('Location'), location, referer)
+      }
+    })
+
+    test(`${format} ${entry}: an empty-response override can reject a visit instead of redirecting`, async () => {
+      const error = new Error('Empty Inertia response')
+      const app = new Hono().use(
+        createInertiaMiddleware({
+          view: ({ body }) => body,
+          onEmptyResponse() {
+            throw error
+          },
+        }),
+      )
+      app.onError((err) => {
+        throw err
+      })
+      app.get('/empty', (ctx) => ctx.body(null, 200))
+      await assert.rejects(app.request('/empty', { headers: { 'X-Inertia': 'true' } }), error)
     })
 
     test(`${format} ${entry}: skipped or failed SSR serves the normal initial page`, async (t) => {
@@ -699,7 +858,7 @@ for (const [format, load] of [
         current(ctx).flash('notice', 'Saved')
         return ctx.redirect('/hop', 303)
       })
-      pages.get('/hop', (ctx) => ctx.redirect('/page', 307))
+      pages.get('/hop', (ctx) => Response.redirect(new URL('/page', ctx.req.url), 307))
       pages.get('/page', (ctx) => current(ctx).render('Page'))
 
       const saved = await pages.request('/save', { method: 'POST', headers })

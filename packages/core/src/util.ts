@@ -51,6 +51,10 @@ function isObjectAndContainsMethod(obj: unknown, method: string): boolean {
   return isObjectLike(obj) && isFunction(obj[method])
 }
 
+export function isPromiseLike(obj: unknown): obj is PromiseLike<unknown> {
+  return isObjectAndContainsMethod(obj, 'then')
+}
+
 export function castsToArray(obj: unknown): obj is ArrayCastable {
   return isObjectAndContainsMethod(obj, 'toArray')
 }

@@ -7,7 +7,6 @@ import type {
   InertiaView,
 } from '@antennajs/core'
 import { Header } from '@antennajs/core'
-import { filled } from '@antennajs/core/util'
 import type { Context, HonoRequest, Next } from 'hono'
 import { createMiddleware as createHonoMiddleware } from 'hono/factory'
 import type { Promisable } from 'type-fest'
@@ -95,8 +94,8 @@ export abstract class Middleware {
       ctx.set('Inertia', inertia)
       await next()
 
+      ctx.header('Vary', Header.INERTIA)
       let response = ctx.res
-      response.headers.set('Vary', Header.INERTIA)
 
       // Laravel treats these statuses as redirects, including for non-Inertia visits.
       if ([201, 301, 302, 303, 307, 308].includes(response.status)) this.reflash(inertia)
@@ -137,13 +136,18 @@ export abstract class Middleware {
 
   public onEmptyResponse(request: HonoRequest, _response: Response): Response {
     const referer = request.header('referer')
+    const origin = new URL(request.url).origin
+    let location = origin
 
-    return new Response('', {
-      status: 302,
-      headers: {
-        Location: new URL(filled(referer) ? referer : request.url).href,
-      },
-    })
+    if (referer) {
+      const url = new URL(referer, origin)
+      // Laravel trims trailing slashes only when it builds a URL from a local path.
+      location = /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(referer)
+        ? url.href
+        : url.origin + url.pathname.replace(/\/+$/, '') + url.search + url.hash
+    }
+
+    return new Response('', { status: 302, headers: { Location: location } })
   }
 
   public onVersionChange(request: HonoRequest, _response: Response, inertia?: Inertia): Response {
