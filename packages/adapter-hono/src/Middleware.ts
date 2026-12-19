@@ -13,6 +13,9 @@ import type { Promisable } from 'type-fest'
 import { Inertia } from './Inertia'
 import type { ErrorBag, InertiaContext, InertiaEnv } from './types'
 
+// Laravel treats these statuses as redirects, including for non-Inertia visits.
+const isRedirect = (response: Response) => [201, 301, 302, 303, 307, 308].includes(response.status)
+
 export abstract class Middleware {
   public get rootElementId(): string {
     return 'app'
@@ -97,8 +100,9 @@ export abstract class Middleware {
       ctx.header('Vary', Header.INERTIA)
       let response = ctx.res
 
-      // Laravel treats these statuses as redirects, including for non-Inertia visits.
-      if ([201, 301, 302, 303, 307, 308].includes(response.status)) this.reflash(inertia)
+      // The client follows Inertia.location() with a full page visit, so it keeps flash data like a redirect.
+      const isLocation = response.status === 409 && response.headers.has(Header.LOCATION)
+      if (isRedirect(response) || isLocation) this.reflash(inertia)
 
       if (!request.header(Header.INERTIA)) return
 
@@ -108,6 +112,7 @@ export abstract class Middleware {
 
       if (response.status === 200 && (await response.clone().text()).trim() === '') {
         response = this.onEmptyResponse(request, response)
+        if (isRedirect(response)) this.reflash(inertia)
       }
 
       if (response.status === 302 && ['PUT', 'PATCH', 'DELETE'].includes(request.method)) {

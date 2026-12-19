@@ -882,6 +882,35 @@ for (const [format, load] of [
       assert.deepEqual(afterFailure.props.errors, {})
     })
 
+    test(`${format} ${entry}: empty-response redirects and location responses keep page flash for the next visit`, async () => {
+      const pages = new Hono()
+      const store = new Session()
+      pages.use('*', createInertiaMiddleware({ session: () => store, version: () => 'test', view: ({ body }) => body }))
+      pages.put('/save', (ctx) => {
+        current(ctx).flash('notice', 'Saved')
+        return ctx.body(null, 200)
+      })
+      pages.post('/pay', (ctx) => {
+        current(ctx).flash('notice', 'Redirecting')
+        return Inertia.location(ctx.req, '/page')
+      })
+      pages.get('/page', (ctx) => current(ctx).render('Page'))
+
+      const saved = await pages.request('/save', {
+        method: 'PUT',
+        headers: { ...headers, Referer: 'https://example.test/page' },
+      })
+      assert.equal(saved.status, 303)
+      assert.deepEqual((await (await pages.request('/page', { headers })).json()).flash, { notice: 'Saved' })
+      assert.equal((await (await pages.request('/page', { headers })).json()).flash, undefined)
+
+      const paid = await pages.request('/pay', { method: 'POST', headers })
+      assert.equal(paid.status, 409)
+      const visit = await pages.request(paid.headers.get('X-Inertia-Location'))
+      assert.match(await visit.text(), /&quot;flash&quot;:\{&quot;notice&quot;:&quot;Redirecting&quot;\}/)
+      assert.equal((await (await pages.request('/page', { headers })).json()).flash, undefined)
+    })
+
     test(`${format} ${entry}: a version-change override controls reflashing independently of its response status`, async () => {
       const store = new Session()
       class CustomMiddleware extends Middleware {
